@@ -108,11 +108,11 @@ class PunchAttendanceTests(unittest.TestCase):
 
 
 class AutoCheckoutTests(unittest.TestCase):
-    def test_open_check_ins_are_closed_at_midnight_with_attendance(self):
+    def test_open_check_ins_are_closed_at_2350_the_same_day(self):
         from datetime import date
 
         frappe, att = _load()
-        frappe.db.sql.return_value = [_Dict(employee="HR-EMP-1", time=datetime(2026, 12, 1, 9, 5))]
+        frappe.db.sql.return_value = [_Dict(employee="HR-EMP-1", time=datetime(2026, 12, 2, 9, 5))]
         frappe.db.get_value.return_value = EMPLOYEE
         checkin = MagicMock()
         frappe.get_doc.return_value = checkin
@@ -120,15 +120,26 @@ class AutoCheckoutTests(unittest.TestCase):
             result = att.auto_checkout(date(2026, 12, 2))
         values = frappe.get_doc.call_args[0][0]
         self.assertEqual(values["log_type"], "OUT")
-        self.assertEqual(values["time"], datetime(2026, 12, 1, 23, 59, 59))
+        self.assertEqual(values["time"], datetime(2026, 12, 2, 23, 50))
         self.assertEqual(values["device_id"], att.AUTO_CHECKOUT_DEVICE)
         checkin.insert.assert_called_once()
         record.assert_called_once()
         frappe.db.commit.assert_called_once()
         self.assertEqual(result["checked_out"][0]["attendance"], "ATT-1")
         params = frappe.db.sql.call_args[0][1]
-        self.assertEqual(params["today"], "2026-12-02 00:00:00")
+        self.assertEqual(params["end"], "2026-12-03 00:00:00")  # today's check-ins are included
         self.assertEqual(params["start"], "2026-11-25 00:00:00")
+
+    def test_a_late_check_in_on_a_missed_day_closes_after_it(self):
+        from datetime import date
+
+        frappe, att = _load()
+        frappe.db.sql.return_value = [_Dict(employee="HR-EMP-1", time=datetime(2026, 11, 30, 23, 55))]
+        frappe.db.get_value.return_value = EMPLOYEE
+        frappe.get_doc.return_value = MagicMock()
+        with patch.object(att, "_record_attendance", return_value=("ATT-1", None)):
+            att.auto_checkout(date(2026, 12, 2))
+        self.assertEqual(frappe.get_doc.call_args[0][0]["time"], datetime(2026, 11, 30, 23, 55, 1))
 
     def test_one_failure_does_not_stop_the_others(self):
         from datetime import date
@@ -150,7 +161,7 @@ class AutoCheckoutTests(unittest.TestCase):
         import pathlib
 
         hooks = (pathlib.Path(__file__).resolve().parents[1] / "reckon_hrms" / "hooks.py").read_text(encoding="utf-8")
-        self.assertIn('"1 0 * * *": ["reckon_hrms.api.attendance.auto_checkout"]', hooks)
+        self.assertIn('"50 23 * * *": ["reckon_hrms.api.attendance.auto_checkout"]', hooks)
 
 
 

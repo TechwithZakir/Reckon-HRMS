@@ -252,10 +252,12 @@ def punch(log_type: str, latitude: float | None = None, longitude: float | None 
 
 AUTO_CHECKOUT_DEVICE = "Auto check-out"
 AUTO_CHECKOUT_LOOKBACK_DAYS = 7
+# The daily job runs at this time (site time zone) and closes the day there, before midnight.
+AUTO_CHECKOUT_TIME = time(23, 50)
 
 
 def open_days(today) -> list[dict]:
-    """Employees whose latest punch is a check-in from before today (and within the look-back window)."""
+    """Employees whose latest punch is a check-in from today or earlier (within the look-back window)."""
     start = getdate(today) - timedelta(days=AUTO_CHECKOUT_LOOKBACK_DAYS)
     return frappe.db.sql(
         """
@@ -263,15 +265,18 @@ def open_days(today) -> list[dict]:
         from `tabEmployee Checkin` c
         join (select employee, max(time) as latest from `tabEmployee Checkin` group by employee) m
             on m.employee = c.employee and m.latest = c.time
-        where c.log_type = 'IN' and c.time >= %(start)s and c.time < %(today)s
+        where c.log_type = 'IN' and c.time >= %(start)s and c.time < %(end)s
         """,
-        {"start": f"{start} 00:00:00", "today": f"{getdate(today)} 00:00:00"},
+        {"start": f"{start} 00:00:00", "end": f"{getdate(today) + timedelta(days=1)} 00:00:00"},
         as_dict=True,
     )
 
 
 def auto_checkout(today=None) -> dict:
-    """Daily at midnight: check out everyone still checked in, at 23:59:59 of their check-in day, and record attendance.
+    """Daily at 23:50: check out everyone still checked in, at 23:50 of their check-in day, and record attendance.
+
+    A day the job missed (server down) is closed at 23:50 of that day the next time it runs; a check-in
+    made after 23:50 on such a day is closed one second after it.
 
     Runs from the scheduler as the system. Each employee is committed on their own, so one failure does
     not undo the others.
@@ -286,7 +291,8 @@ def auto_checkout(today=None) -> dict:
         try:
             frappe.get_doc({
                 "doctype": "Employee Checkin", "employee": employee.name, "log_type": "OUT",
-                "time": datetime.combine(day, time(23, 59, 59)), "device_id": AUTO_CHECKOUT_DEVICE,
+                "time": max(datetime.combine(day, AUTO_CHECKOUT_TIME), row.time + timedelta(seconds=1)),
+                "device_id": AUTO_CHECKOUT_DEVICE,
                 "skip_auto_attendance": 1,
             }).insert(ignore_permissions=True)
             attendance, error = _record_attendance(employee, day)
