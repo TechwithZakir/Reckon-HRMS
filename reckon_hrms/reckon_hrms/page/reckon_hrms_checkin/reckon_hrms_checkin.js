@@ -55,7 +55,11 @@ frappe.pages["reckon-hrms-checkin"].on_page_load = function (wrapper) {
 			.then((r) => {
 				const m = r.message;
 				const dist = m.distance_m !== undefined ? ` · ${m.distance_m} m from office` : "";
-				say((type === "IN" ? "Checked in" : "Checked out") + dist, true);
+				if (m.attendance_error) {
+					say(__("Checked out, but attendance was not recorded: {0}. Ask HR to check it.", [m.attendance_error]), false);
+					return;
+				}
+				say((type === "IN" ? "Checked in" : "Checked out") + dist + (m.attendance ? " · attendance recorded" : ""), true);
 			})
 			.catch((e) => say((e && e.message) || "Could not record the punch.", false))
 			.finally(() => refresh().catch(() => {}));

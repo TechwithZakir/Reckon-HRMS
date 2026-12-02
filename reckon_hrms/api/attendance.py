@@ -56,31 +56,74 @@ def _check_geofence(company: str, latitude, longitude, branch: str | None = None
     return {"geofence": True, "distance_m": round(distance)}
 
 
-def _upsert_attendance(employee: dict, day) -> str:
-    """Record the day's attendance from its first check-in and last check-out."""
-    logs = frappe.get_all(
-        "Employee Checkin",
-        filters={"employee": employee.name, "time": ["between", [f"{day} 00:00:00", f"{day} 23:59:59"]]},
-        fields=["log_type", "time"],
-        order_by="time asc",
-    )
+# Statuses a punch may refresh; a submitted On Leave or Absent marked by HR is left as it is.
+PUNCH_STATUSES = ("Present", "Half Day", "Work From Home")
+
+
+def _punch_values(logs) -> dict:
+    """In, out and hours from the day's punches: first check-in, last check-out."""
     ins = [row.time for row in logs if row.log_type == "IN"]
     outs = [row.time for row in logs if row.log_type == "OUT"]
     in_time = ins[0] if ins else None
     out_time = outs[-1] if outs else None
-    hours = round((out_time - in_time).total_seconds() / 3600, 2) if in_time and out_time else 0
-    name = frappe.db.get_value("Attendance", {"employee": employee.name, "attendance_date": day, "docstatus": 0}, "name")
-    values = {"status": "Present", "in_time": in_time, "out_time": out_time, "working_hours": hours}
-    if name:
-        doc = frappe.get_doc("Attendance", name)
-        doc.update(values)
+    hours = round((out_time - in_time).total_seconds() / 3600, 2) if in_time and out_time and out_time > in_time else 0
+    return {"in_time": in_time, "out_time": out_time, "working_hours": hours}
+
+
+def _upsert_attendance(employee: dict, day) -> str | None:
+    """Record the day's attendance from its first check-in and last check-out, submitted.
+
+    A draft Attendance counts nowhere (attendance reports, payroll, the employee's own view), so the
+    record is submitted on check-out. A later check-out the same day refreshes its times. The day's
+    punches are linked to it, as HRMS does for auto attendance.
+    """
+    logs = frappe.get_all(
+        "Employee Checkin",
+        filters={"employee": employee.name, "time": ["between", [f"{day} 00:00:00", f"{day} 23:59:59"]]},
+        fields=["name", "log_type", "time"],
+        order_by="time asc",
+    )
+    values = _punch_values(logs)
+    existing = frappe.get_all(
+        "Attendance",
+        filters={"employee": employee.name, "attendance_date": day, "docstatus": ["<", 2]},
+        fields=["name", "docstatus", "status"],
+        order_by="docstatus desc, creation asc",
+        limit_page_length=1,
+    )
+    row = existing[0] if existing else None
+    if row and row.docstatus == 1:
+        if row.status not in PUNCH_STATUSES:
+            return row.name  # HR marked the day (leave, absent): the punch does not overrule it
+        doc = frappe.get_doc("Attendance", row.name)
+        doc.db_set(values, update_modified=True)
+    elif row:
+        doc = frappe.get_doc("Attendance", row.name)
+        doc.update({"status": "Present", **values})
         doc.save(ignore_permissions=True)
-        return doc.name
-    doc = frappe.get_doc({
-        "doctype": "Attendance", "employee": employee.name, "employee_name": employee.employee_name,
-        "attendance_date": day, "company": employee.company, **values,
-    }).insert(ignore_permissions=True)
+        doc.submit()
+    else:
+        doc = frappe.get_doc({
+            "doctype": "Attendance", "employee": employee.name, "employee_name": employee.employee_name,
+            "attendance_date": day, "company": employee.company, "status": "Present", **values,
+        }).insert(ignore_permissions=True)
+        doc.submit()
+    names = [log.name for log in logs]
+    if names:
+        frappe.db.set_value("Employee Checkin", {"name": ["in", names]}, "attendance", doc.name, update_modified=False)
     return doc.name
+
+
+def _record_attendance(employee: dict, day) -> tuple[str | None, str | None]:
+    """The check-out is kept even when the attendance cannot be recorded (for example an approved leave that day)."""
+    frappe.db.savepoint("reckon_punch_attendance")
+    try:
+        return _upsert_attendance(employee, day), None
+    except Exception as exc:  # noqa: BLE001 - reported to the employee, logged for HR
+        frappe.db.rollback(save_point="reckon_punch_attendance")
+        frappe.log_error(title="Check-out attendance not recorded", message=frappe.get_traceback())
+        frappe.clear_messages()
+        return None, str(exc) or exc.__class__.__name__
 
 
 @frappe.whitelist(methods=["GET"])
@@ -129,8 +172,13 @@ def punch(log_type: str, latitude: float | None = None, longitude: float | None 
         frappe.throw(_("You are already checked {0}.").format("in" if log_type == "IN" else "out"))
 
     checkin = _as_system(_insert_checkin, employee, log_type, lat, lon)
-    attendance = _as_system(_upsert_attendance, employee, getdate(checkin.time)) if log_type == "OUT" else None
-    return {"log_type": log_type, "checkin": checkin.name, "attendance": attendance, **geo}
+    attendance, attendance_error = (
+        _as_system(_record_attendance, employee, getdate(checkin.time)) if log_type == "OUT" else (None, None)
+    )
+    result = {"log_type": log_type, "checkin": checkin.name, "attendance": attendance, **geo}
+    if attendance_error:
+        result["attendance_error"] = attendance_error
+    return result
 
 
 @frappe.whitelist(methods=["POST"])

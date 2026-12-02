@@ -83,6 +83,7 @@
       const r = await api("POST", "reckon_hrms.api.attendance.punch", { log_type: type, ...pos });
       say(type === "IN" ? "Checked in." : "Checked out.", true);
       if (r.distance_m !== undefined) say((type === "IN" ? "Checked in" : "Checked out") + " · " + r.distance_m + " m from office", true);
+      if (r.attendance_error) say("Checked out, but attendance was not recorded: " + r.attendance_error + ". Ask HR to check it.", false);
     } catch (e) {
       say(e.message, false);
     } finally {
