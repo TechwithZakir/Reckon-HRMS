@@ -85,6 +85,12 @@ def _upsert_attendance(employee: dict, day) -> str | None:
         order_by="time asc",
     )
     values = _punch_values(logs)
+    shift = shift_for(employee, day)
+    marks = day_marks(shift, day, values["in_time"], values["out_time"])
+    # Late entry and early exit are counted after the shift's grace time; they drive the deduction policy.
+    values.update({"late_entry": int(bool(marks["late_minutes"])), "early_exit": int(bool(marks["early_minutes"]))})
+    if shift:
+        values["shift"] = shift.name
     existing = frappe.get_all(
         "Attendance",
         filters={"employee": employee.name, "attendance_date": day, "docstatus": ["<", 2]},
@@ -122,19 +128,24 @@ def _upsert_attendance(employee: dict, day) -> str | None:
 DEFAULT_OVERTIME_ALERT_HOURS = 10.0
 
 
+ALERT_FLAGS = ("notify_late_entry", "notify_early_exit", "notify_absent")
+
+
 def overtime_settings(company: str) -> dict:
-    """The company's long-day alert settings; without a record the alert is on at 10 hours for both people."""
+    """The company's attendance alert settings; without a record every alert is on (long day at 10 hours),
+    for the employee and the reporting manager."""
     row = None
     if frappe.db.exists("DocType", "HRMS Attendance Settings"):
-        row = frappe.db.get_value(
-            "HRMS Attendance Settings", {"company": company},
-            ["overtime_alert_hours", "notify_employee", "notify_reporting_manager", "extra_recipients"], as_dict=True,
-        )
+        meta_fields = {"overtime_alert_hours", "notify_employee", "notify_reporting_manager", "extra_recipients"}
+        meta_fields |= {f for f in ALERT_FLAGS if frappe.db.has_column("HRMS Attendance Settings", f)}
+        row = frappe.db.get_value("HRMS Attendance Settings", {"company": company}, sorted(meta_fields), as_dict=True)
     if not row:
-        return {"hours": DEFAULT_OVERTIME_ALERT_HOURS, "employee": True, "manager": True, "extra": []}
+        return {"hours": DEFAULT_OVERTIME_ALERT_HOURS, "employee": True, "manager": True, "extra": [],
+                "late_entry": True, "early_exit": True, "absent": True}
     extra = [line.strip() for line in (row.extra_recipients or "").replace(",", "\n").splitlines() if "@" in line]
+    flags = {key[len("notify_"):]: row.get(key) is None or bool(row.get(key)) for key in ALERT_FLAGS}
     return {"hours": flt(row.overtime_alert_hours), "employee": bool(row.notify_employee),
-            "manager": bool(row.notify_reporting_manager), "extra": extra}
+            "manager": bool(row.notify_reporting_manager), "extra": extra, **flags}
 
 
 def crosses_limit(before, after, limit) -> bool:
@@ -154,33 +165,222 @@ def _employee_email(name: str | None) -> str | None:
     return None
 
 
+def _recipients(employee: dict, settings: dict) -> list[str]:
+    """The employee, their Reports To manager and the extra addresses, as the company's settings say."""
+    reports_to = frappe.db.get_value("Employee", employee.name, "reports_to")
+    recipients = []
+    if settings["employee"]:
+        recipients.append(_employee_email(employee.name))
+    if settings["manager"]:
+        recipients.append(_employee_email(reports_to))
+    return sorted({r for r in recipients + settings["extra"] if r})
+
+
+def _notify(employee: dict, settings: dict, subject: str, message: str) -> bool:
+    recipients = _recipients(employee, settings)
+    if not recipients:
+        return False
+    frappe.sendmail(
+        recipients=recipients, subject=subject,
+        message=message + " " + _("This is an automatic notice from Reckon HRMS."),
+        reference_doctype="Employee", reference_name=employee.name,
+    )
+    return True
+
+
 def _alert_long_day(employee: dict, day, before, after) -> None:
     """Email the employee, their reporting manager and any extra address when the day passes the limit."""
     try:
         settings = overtime_settings(employee.company)
         if not crosses_limit(before, after, settings["hours"]):
             return
-        reports_to = frappe.db.get_value("Employee", employee.name, "reports_to")
-        recipients = []
-        if settings["employee"]:
-            recipients.append(_employee_email(employee.name))
-        if settings["manager"]:
-            recipients.append(_employee_email(reports_to))
-        recipients = sorted({r for r in recipients + settings["extra"] if r})
-        if not recipients:
-            return
         hours = f"{flt(after):.2f}"
-        frappe.sendmail(
-            recipients=recipients,
-            subject=_("Long working day: {0} worked {1} hours on {2}").format(employee.employee_name, hours, day),
-            message=_(
-                "{0} checked in and out for a working time of {1} hours on {2}, above the {3}-hour limit set "
-                "for {4}. This is an automatic notice from Reckon HRMS."
-            ).format(employee.employee_name, hours, day, f"{flt(settings['hours']):g}", employee.company),
-            reference_doctype="Employee", reference_name=employee.name,
+        _notify(
+            employee, settings,
+            _("Long working day: {0} worked {1} hours on {2}").format(employee.employee_name, hours, day),
+            _("{0} checked in and out for a working time of {1} hours on {2}, above the {3}-hour limit set for {4}.").format(
+                employee.employee_name, hours, day, f"{flt(settings['hours']):g}", employee.company),
         )
     except Exception:  # noqa: BLE001 - an alert must never block a check-out
         frappe.log_error(title="Long working day alert not sent", message=frappe.get_traceback())
+
+
+# ---------- late entry, early exit and absence, measured against the employee's shift ----------
+
+
+def _as_time_delta(value) -> timedelta:
+    """A shift time as stored (timedelta from the database, or "HH:MM[:SS]") as a timedelta from midnight."""
+    if isinstance(value, timedelta):
+        return value
+    if isinstance(value, time):
+        return timedelta(hours=value.hour, minutes=value.minute, seconds=value.second)
+    parts = [int(p) for p in str(value or "0").split(":")[:3]] + [0, 0]
+    return timedelta(hours=parts[0], minutes=parts[1], seconds=parts[2])
+
+
+def shift_window(day, start_time, end_time) -> tuple[datetime, datetime]:
+    """The shift's start and end on ``day``; an end at or before the start is on the next day (night shift)."""
+    midnight = datetime.combine(getdate(day), time())
+    start = midnight + _as_time_delta(start_time)
+    end = midnight + _as_time_delta(end_time)
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
+
+
+def late_by(in_time, shift_start, grace_minutes, enabled=True) -> int:
+    """Minutes late after the grace time (0 when on time, within grace, or marking is off)."""
+    if not enabled or not in_time:
+        return 0
+    allowed = shift_start + timedelta(minutes=int(grace_minutes or 0))
+    if in_time <= allowed:
+        return 0
+    seconds = (in_time - allowed).total_seconds()
+    return int(seconds // 60) + (1 if seconds % 60 else 0)
+
+
+def early_by(out_time, shift_end, grace_minutes, enabled=True) -> int:
+    """Minutes left early before the grace time (0 when on time, within grace, or marking is off)."""
+    if not enabled or not out_time:
+        return 0
+    allowed = shift_end - timedelta(minutes=int(grace_minutes or 0))
+    if out_time >= allowed:
+        return 0
+    seconds = (allowed - out_time).total_seconds()
+    return int(seconds // 60) + (1 if seconds % 60 else 0)
+
+
+SHIFT_FIELDS = ["name", "start_time", "end_time", "enable_late_entry_marking", "late_entry_grace_period",
+                "enable_early_exit_marking", "early_exit_grace_period", "holiday_list"]
+
+
+def shift_for(employee: dict, day):
+    """The employee's shift that day: an active Shift Assignment, else their default shift, else the company's shift."""
+    name = frappe.db.get_value(
+        "Shift Assignment",
+        {"employee": employee.name, "docstatus": 1, "status": "Active", "start_date": ["<=", day]},
+        "shift_type",
+        order_by="start_date desc",
+    ) if frappe.db.exists("DocType", "Shift Assignment") else None
+    if name:
+        end = frappe.db.get_value("Shift Assignment", {"employee": employee.name, "docstatus": 1, "status": "Active",
+                                                       "start_date": ["<=", day], "shift_type": name}, "end_date",
+                                  order_by="start_date desc")
+        if end and getdate(end) < getdate(day):
+            name = None
+    name = name or frappe.db.get_value("Employee", employee.name, "default_shift")
+    if not name and frappe.db.has_column("Shift Type", "company"):
+        name = frappe.db.get_value("Shift Type", {"company": employee.company}, "name", order_by="creation asc")
+    if not name:
+        return None
+    return frappe.db.get_value("Shift Type", name, SHIFT_FIELDS, as_dict=True)
+
+
+def day_marks(shift, day, in_time, out_time) -> dict:
+    """Late entry and early exit for the day, each counted after the shift's grace time."""
+    if not shift:
+        return {"late_minutes": 0, "early_minutes": 0}
+    start, end = shift_window(day, shift.start_time, shift.end_time)
+    return {
+        "late_minutes": late_by(in_time, start, shift.late_entry_grace_period, bool(shift.enable_late_entry_marking)),
+        "early_minutes": early_by(out_time, end, shift.early_exit_grace_period, bool(shift.enable_early_exit_marking)),
+    }
+
+
+def _alert_late_entry(employee: dict, checkin_time) -> None:
+    """On the day's first check-in: email when it is later than the shift start plus the grace time."""
+    try:
+        day = getdate(checkin_time)
+        first = frappe.db.count("Employee Checkin", {
+            "employee": employee.name, "log_type": "IN",
+            "time": ["between", [f"{day} 00:00:00", f"{day} 23:59:59"]]})
+        if first != 1:
+            return
+        settings = overtime_settings(employee.company)
+        shift = shift_for(employee, day)
+        minutes = day_marks(shift, day, checkin_time, None)["late_minutes"]
+        if not (settings["late_entry"] and minutes):
+            return
+        start, _end = shift_window(day, shift.start_time, shift.end_time)
+        _notify(
+            employee, settings,
+            _("Late entry: {0} checked in {1} minutes late on {2}").format(employee.employee_name, minutes, day),
+            _("{0} checked in at {1}. The {2} starts at {3} with {4} minutes' grace.").format(
+                employee.employee_name, checkin_time.strftime("%H:%M"), shift.name, start.strftime("%H:%M"),
+                int(shift.late_entry_grace_period or 0)),
+        )
+    except Exception:  # noqa: BLE001 - an alert must never block a check-in
+        frappe.log_error(title="Late entry alert not sent", message=frappe.get_traceback())
+
+
+def _on_leave_or_holiday(employee: dict, day, shift) -> bool:
+    if frappe.db.exists("Leave Application", {"employee": employee.name, "docstatus": 1, "status": "Approved",
+                                              "from_date": ["<=", day], "to_date": [">=", day]}):
+        return True
+    holiday_list = (shift and shift.holiday_list) or frappe.db.get_value("Employee", employee.name, "holiday_list") \
+        or frappe.db.get_value("Company", employee.company, "default_holiday_list")
+    return bool(holiday_list and frappe.db.exists("Holiday", {"parent": holiday_list, "holiday_date": day}))
+
+
+ABSENCE_LOOKBACK_DAYS = 30
+
+
+def day_close_alerts(today=None) -> dict:
+    """At the end of the day: email early exits and absences for employees who use check-in.
+
+    Early exit: the day's last check-out was before the shift end less the grace time (an automatic
+    check-out does not count). Absent: no check-in at all on a working day (not a holiday, no approved
+    leave, no attendance marked) for an employee who checked in at least once in the last 30 days.
+    """
+    day = getdate(today or nowdate())
+    sent = {"early_exit": 0, "absent": 0}
+    since = day - timedelta(days=ABSENCE_LOOKBACK_DAYS)
+    users = frappe.db.sql(
+        """select distinct c.employee from `tabEmployee Checkin` c join `tabEmployee` e on e.name = c.employee
+           where e.status = 'Active' and c.time >= %(since)s""",
+        {"since": f"{since} 00:00:00"}, as_dict=True,
+    )
+    for row in users:
+        try:
+            employee = frappe.db.get_value("Employee", row.employee, ["name", "company", "employee_name", "date_of_joining"],
+                                           as_dict=True)
+            if not employee or (employee.date_of_joining and getdate(employee.date_of_joining) > day):
+                continue
+            settings = overtime_settings(employee.company)
+            logs = frappe.get_all(
+                "Employee Checkin",
+                filters={"employee": employee.name, "time": ["between", [f"{day} 00:00:00", f"{day} 23:59:59"]]},
+                fields=["log_type", "time", "device_id"], order_by="time asc")
+            shift = shift_for(employee, day)
+            if logs:
+                outs = [log for log in logs if log.log_type == "OUT"]
+                last = outs[-1] if outs else None
+                if not (settings["early_exit"] and last and last.device_id != AUTO_CHECKOUT_DEVICE):
+                    continue
+                minutes = day_marks(shift, day, None, last.time)["early_minutes"]
+                if minutes:
+                    _start, end = shift_window(day, shift.start_time, shift.end_time)
+                    if _notify(employee, settings,
+                               _("Early exit: {0} left {1} minutes early on {2}").format(employee.employee_name, minutes, day),
+                               _("{0} checked out at {1}. The {2} ends at {3} with {4} minutes' grace.").format(
+                                   employee.employee_name, last.time.strftime("%H:%M"), shift.name, end.strftime("%H:%M"),
+                                   int(shift.early_exit_grace_period or 0))):
+                        sent["early_exit"] += 1
+                continue
+            if not settings["absent"] or not shift:
+                continue
+            if frappe.db.exists("Attendance", {"employee": employee.name, "attendance_date": day, "docstatus": ["<", 2]}):
+                continue
+            if _on_leave_or_holiday(employee, day, shift):
+                continue
+            if _notify(employee, settings,
+                       _("Absent: {0} did not check in on {1}").format(employee.employee_name, day),
+                       _("{0} has no check-in on {1}, a working day of the {2}, and no approved leave.").format(
+                           employee.employee_name, day, shift.name)):
+                sent["absent"] += 1
+        except Exception:  # noqa: BLE001 - one employee must not stop the rest
+            frappe.log_error(title="Attendance day alert not sent", message=frappe.get_traceback())
+    return sent
 
 
 def _record_attendance(employee: dict, day) -> tuple[str | None, str | None]:
@@ -241,6 +441,8 @@ def punch(log_type: str, latitude: float | None = None, longitude: float | None 
         frappe.throw(_("You are already checked {0}.").format("in" if log_type == "IN" else "out"))
 
     checkin = _as_system(_insert_checkin, employee, log_type, lat, lon)
+    if log_type == "IN":
+        _as_system(_alert_late_entry, employee, checkin.time)
     attendance, attendance_error = (
         _as_system(_record_attendance, employee, getdate(checkin.time)) if log_type == "OUT" else (None, None)
     )
@@ -302,7 +504,13 @@ def auto_checkout(today=None) -> dict:
             frappe.db.rollback()
             frappe.log_error(title="Auto check-out failed", message=frappe.get_traceback())
             failed.append(employee.name)
-    return {"checked_out": done, "failed": failed}
+    alerts = {}
+    try:
+        alerts = day_close_alerts(today)  # early exits and absences, after everyone is checked out
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 - the check-outs above are already saved
+        frappe.log_error(title="Attendance day alerts failed", message=frappe.get_traceback())
+    return {"checked_out": done, "failed": failed, "alerts": alerts}
 
 
 @frappe.whitelist(methods=["POST"])

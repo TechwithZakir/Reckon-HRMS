@@ -63,7 +63,8 @@ class PunchAttendanceTests(unittest.TestCase):
         doc.name = "ATT-1"
         frappe.get_doc.return_value = doc
         doc.insert.return_value = doc
-        name = att._upsert_attendance(EMPLOYEE, "2026-12-01")
+        with patch.object(att, "shift_for", return_value=None):
+            name = att._upsert_attendance(EMPLOYEE, "2026-12-01")
         return frappe, doc, name
 
     def test_first_check_out_inserts_and_submits(self):
@@ -116,15 +117,19 @@ class AutoCheckoutTests(unittest.TestCase):
         frappe.db.get_value.return_value = EMPLOYEE
         checkin = MagicMock()
         frappe.get_doc.return_value = checkin
-        with patch.object(att, "_record_attendance", return_value=("ATT-1", None)) as record:
+        with (
+            patch.object(att, "_record_attendance", return_value=("ATT-1", None)) as record,
+            patch.object(att, "day_close_alerts", return_value={}) as alerts,
+        ):
             result = att.auto_checkout(date(2026, 12, 2))
+        alerts.assert_called_once()
         values = frappe.get_doc.call_args[0][0]
         self.assertEqual(values["log_type"], "OUT")
         self.assertEqual(values["time"], datetime(2026, 12, 2, 23, 50))
         self.assertEqual(values["device_id"], att.AUTO_CHECKOUT_DEVICE)
         checkin.insert.assert_called_once()
         record.assert_called_once()
-        frappe.db.commit.assert_called_once()
+        self.assertEqual(frappe.db.commit.call_count, 2)  # the employee, then the day's alerts
         self.assertEqual(result["checked_out"][0]["attendance"], "ATT-1")
         params = frappe.db.sql.call_args[0][1]
         self.assertEqual(params["end"], "2026-12-03 00:00:00")  # today's check-ins are included
@@ -177,7 +182,8 @@ class LongDayAlertTests(unittest.TestCase):
     def test_defaults_without_settings(self):
         frappe, att = _load()
         frappe.db.exists.return_value = None
-        self.assertEqual(att.overtime_settings("Acme"), {"hours": 10.0, "employee": True, "manager": True, "extra": []})
+        self.assertEqual(att.overtime_settings("Acme"), {"hours": 10.0, "employee": True, "manager": True, "extra": [],
+                                                         "late_entry": True, "early_exit": True, "absent": True})
 
     def test_employee_manager_and_extra_addresses_are_emailed(self):
         frappe, att = _load()
@@ -209,6 +215,105 @@ class LongDayAlertTests(unittest.TestCase):
         with patch.object(att, "overtime_settings", side_effect=Exception("db down")):
             att._alert_long_day(EMPLOYEE, "2026-12-01", 0, 12)
         frappe.log_error.assert_called_once()
+
+
+
+SHIFT = _Dict(name="General Shift", start_time="9:00:00", end_time="20:00:00", enable_late_entry_marking=1,
+              late_entry_grace_period=60, enable_early_exit_marking=1, early_exit_grace_period=60, holiday_list="HL")
+
+
+class GraceTimeTests(unittest.TestCase):
+    def test_late_entry_counts_only_after_the_grace_time(self):
+        _f, att = _load()
+        start = datetime(2026, 12, 2, 9, 0)
+        self.assertEqual(att.late_by(datetime(2026, 12, 2, 9, 45), start, 60), 0)  # inside grace
+        self.assertEqual(att.late_by(datetime(2026, 12, 2, 10, 0), start, 60), 0)  # exactly the end of grace
+        self.assertEqual(att.late_by(datetime(2026, 12, 2, 10, 15), start, 60), 15)
+        self.assertEqual(att.late_by(datetime(2026, 12, 2, 10, 15, 20), start, 60), 16)  # a part minute counts
+        self.assertEqual(att.late_by(datetime(2026, 12, 2, 11, 0), start, 60, enabled=False), 0)
+
+    def test_early_exit_counts_only_before_the_grace_time(self):
+        _f, att = _load()
+        end = datetime(2026, 12, 2, 20, 0)
+        self.assertEqual(att.early_by(datetime(2026, 12, 2, 19, 10), end, 60), 0)
+        self.assertEqual(att.early_by(datetime(2026, 12, 2, 19, 0), end, 60), 0)
+        self.assertEqual(att.early_by(datetime(2026, 12, 2, 18, 30), end, 60), 30)
+        self.assertEqual(att.early_by(datetime(2026, 12, 2, 17, 0), end, 60, enabled=False), 0)
+
+    def test_night_shift_ends_next_day(self):
+        _f, att = _load()
+        start, end = att.shift_window(datetime(2026, 12, 2).date(), "22:00:00", "06:00:00")
+        self.assertEqual((start, end), (datetime(2026, 12, 2, 22, 0), datetime(2026, 12, 3, 6, 0)))
+
+    def test_day_marks_feed_the_attendance(self):
+        _f, att = _load()
+        from datetime import date
+
+        marks = att.day_marks(SHIFT, date(2026, 12, 2), datetime(2026, 12, 2, 10, 30), datetime(2026, 12, 2, 18, 0))
+        self.assertEqual(marks, {"late_minutes": 30, "early_minutes": 60})
+        self.assertEqual(att.day_marks(None, date(2026, 12, 2), datetime(2026, 12, 2, 23), None),
+                         {"late_minutes": 0, "early_minutes": 0})
+
+
+class LateAndDayAlertTests(unittest.TestCase):
+    SETTINGS = {"hours": 10.0, "employee": True, "manager": True, "extra": [], "late_entry": True,  # noqa: RUF012
+                "early_exit": True, "absent": True}
+
+    def test_first_late_check_in_is_emailed(self):
+        frappe, att = _load()
+        frappe.db.count.return_value = 1
+        with (
+            patch.object(att, "overtime_settings", return_value=self.SETTINGS),
+            patch.object(att, "shift_for", return_value=SHIFT),
+            patch.object(att, "_notify") as notify,
+        ):
+            att._alert_late_entry(EMPLOYEE, datetime(2026, 12, 2, 10, 20))
+            self.assertIn("20 minutes late", notify.call_args[0][2])
+            notify.reset_mock()
+            att._alert_late_entry(EMPLOYEE, datetime(2026, 12, 2, 9, 50))  # inside grace
+            notify.assert_not_called()
+            frappe.db.count.return_value = 2  # a second check-in that day
+            att._alert_late_entry(EMPLOYEE, datetime(2026, 12, 2, 15, 0))
+            notify.assert_not_called()
+
+    def _close(self, logs, attendance=None, on_leave=False, settings=None):
+        from datetime import date
+
+        frappe, att = _load()
+        frappe.db.sql.return_value = [_Dict(employee="HR-EMP-1")]
+        frappe.db.get_value.return_value = _Dict(EMPLOYEE, date_of_joining=None)
+        frappe.get_all.return_value = logs
+        frappe.db.exists.return_value = attendance
+        with (
+            patch.object(att, "overtime_settings", return_value=settings or self.SETTINGS),
+            patch.object(att, "shift_for", return_value=SHIFT),
+            patch.object(att, "_on_leave_or_holiday", return_value=on_leave),
+            patch.object(att, "_notify", return_value=True) as notify,
+        ):
+            sent = att.day_close_alerts(date(2026, 12, 2))
+        return sent, notify
+
+    def test_early_exit_is_emailed_at_day_close(self):
+        sent, notify = self._close([_Dict(log_type="IN", time=datetime(2026, 12, 2, 9)),
+                                    _Dict(log_type="OUT", time=datetime(2026, 12, 2, 17, 30), device_id=None)])
+        self.assertEqual(sent, {"early_exit": 1, "absent": 0})
+        self.assertIn("90 minutes early", notify.call_args[0][2])
+
+    def test_automatic_check_out_is_not_an_early_exit(self):
+        sent, notify = self._close([_Dict(log_type="IN", time=datetime(2026, 12, 2, 9)),
+                                    _Dict(log_type="OUT", time=datetime(2026, 12, 2, 23, 50), device_id="Auto check-out")])
+        self.assertEqual(sent, {"early_exit": 0, "absent": 0})
+        notify.assert_not_called()
+
+    def test_no_check_in_on_a_working_day_is_an_absence(self):
+        sent, _n = self._close([])
+        self.assertEqual(sent, {"early_exit": 0, "absent": 1})
+
+    def test_leave_holiday_or_marked_attendance_is_not_an_absence(self):
+        self.assertEqual(self._close([], on_leave=True)[0]["absent"], 0)
+        self.assertEqual(self._close([], attendance="ATT-1")[0]["absent"], 0)
+        off = dict(self.SETTINGS, absent=False)
+        self.assertEqual(self._close([], settings=off)[0]["absent"], 0)
 
 
 if __name__ == "__main__":

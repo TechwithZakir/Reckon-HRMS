@@ -9,6 +9,11 @@
   "company",
   "overtime_section",
   "overtime_alert_hours",
+  "alerts_section",
+  "notify_late_entry",
+  "notify_early_exit",
+  "notify_absent",
+  "recipients_section",
   "notify_employee",
   "notify_reporting_manager",
   "extra_recipients"
@@ -38,6 +43,39 @@
    "description": "0 turns the alert off. Without a settings record the alert is on at 10 hours."
   },
   {
+   "fieldname": "alerts_section",
+   "fieldtype": "Section Break",
+   "label": "Late entry, early exit and absence",
+   "description": "Measured against the employee's shift (Shift Assignment, else default shift, else the company's shift), after the shift's grace time for late entry and early exit."
+  },
+  {
+   "default": "1",
+   "fieldname": "notify_late_entry",
+   "fieldtype": "Check",
+   "label": "Email a late entry",
+   "description": "Sent at the day's first check-in when it is after the shift start plus the grace time."
+  },
+  {
+   "default": "1",
+   "fieldname": "notify_early_exit",
+   "fieldtype": "Check",
+   "label": "Email an early exit",
+   "description": "Sent at 23:50 when the day's last check-out was before the shift end less the grace time."
+  },
+  {
+   "default": "1",
+   "fieldname": "notify_absent",
+   "fieldtype": "Check",
+   "label": "Email an absence",
+   "description": "Sent at 23:50 for an employee who uses check-in and did not check in on a working day without approved leave."
+  },
+  {
+   "fieldname": "recipients_section",
+   "fieldtype": "Section Break",
+   "label": "Who is emailed",
+   "description": "For every alert above and the long working day alert."
+  },
+  {
    "default": "1",
    "fieldname": "notify_employee",
    "fieldtype": "Check",
@@ -58,7 +96,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-02 00:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Reckon HRMS",
  "name": "HRMS Attendance Settings",
