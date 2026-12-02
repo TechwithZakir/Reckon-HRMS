@@ -38,6 +38,7 @@ MENU = (
     )),
     ("Time & Attendance", (
         ("Page", "reckon-hrms-checkin", "Check in / out"),
+        ("Report", "Check-in and Attendance"),  # an employee sees their own days, HR and admins everyone's
         ("DocType", "Attendance"),
         ("DocType", "HRMS Attendance Device"),  # shown as Biometric Devices
         ("DocType", "HRMS Attendance Settings"),  # shown as Attendance Settings (long working day alert)
@@ -106,6 +107,7 @@ ICONS = {
     "Home": "house",
     "Dashboard": "gauge",
     "Check in / out": "log-in",
+    "Check-in and Attendance": "calendar-clock",
     "Employee": "users",
     "Department": "building-2",
     "Designation": "id-card",
