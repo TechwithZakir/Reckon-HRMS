@@ -106,5 +106,52 @@ class PunchAttendanceTests(unittest.TestCase):
         frappe.log_error.assert_called_once()
 
 
+
+class AutoCheckoutTests(unittest.TestCase):
+    def test_open_check_ins_are_closed_at_midnight_with_attendance(self):
+        from datetime import date
+
+        frappe, att = _load()
+        frappe.db.sql.return_value = [_Dict(employee="HR-EMP-1", time=datetime(2026, 12, 1, 9, 5))]
+        frappe.db.get_value.return_value = EMPLOYEE
+        checkin = MagicMock()
+        frappe.get_doc.return_value = checkin
+        with patch.object(att, "_record_attendance", return_value=("ATT-1", None)) as record:
+            result = att.auto_checkout(date(2026, 12, 2))
+        values = frappe.get_doc.call_args[0][0]
+        self.assertEqual(values["log_type"], "OUT")
+        self.assertEqual(values["time"], datetime(2026, 12, 1, 23, 59, 59))
+        self.assertEqual(values["device_id"], att.AUTO_CHECKOUT_DEVICE)
+        checkin.insert.assert_called_once()
+        record.assert_called_once()
+        frappe.db.commit.assert_called_once()
+        self.assertEqual(result["checked_out"][0]["attendance"], "ATT-1")
+        params = frappe.db.sql.call_args[0][1]
+        self.assertEqual(params["today"], "2026-12-02 00:00:00")
+        self.assertEqual(params["start"], "2026-11-25 00:00:00")
+
+    def test_one_failure_does_not_stop_the_others(self):
+        from datetime import date
+
+        frappe, att = _load()
+        frappe.db.sql.return_value = [_Dict(employee="A", time=datetime(2026, 12, 1, 9)),
+                                      _Dict(employee="B", time=datetime(2026, 12, 1, 9))]
+        frappe.db.get_value.side_effect = lambda dt, name, *a, **k: _Dict(name=name, company="Acme", employee_name=name)
+        bad = MagicMock()
+        bad.insert.side_effect = Exception("boom")
+        frappe.get_doc.side_effect = [bad, MagicMock()]
+        with patch.object(att, "_record_attendance", return_value=("ATT-B", None)):
+            result = att.auto_checkout(date(2026, 12, 2))
+        self.assertEqual(result["failed"], ["A"])
+        self.assertEqual([r["employee"] for r in result["checked_out"]], ["B"])
+        frappe.db.rollback.assert_called_once()
+
+    def test_job_is_scheduled_after_midnight(self):
+        import pathlib
+
+        hooks = (pathlib.Path(__file__).resolve().parents[1] / "reckon_hrms" / "hooks.py").read_text(encoding="utf-8")
+        self.assertIn('"1 0 * * *": ["reckon_hrms.api.attendance.auto_checkout"]', hooks)
+
+
 if __name__ == "__main__":
     unittest.main()

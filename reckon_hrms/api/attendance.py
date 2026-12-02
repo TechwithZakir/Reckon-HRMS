@@ -8,6 +8,7 @@ limited to HR and admin roles, and to employees the caller can already see (comp
 from __future__ import annotations
 
 import math
+from datetime import datetime, time, timedelta
 
 import frappe
 from frappe import _
@@ -179,6 +180,55 @@ def punch(log_type: str, latitude: float | None = None, longitude: float | None 
     if attendance_error:
         result["attendance_error"] = attendance_error
     return result
+
+
+AUTO_CHECKOUT_DEVICE = "Auto check-out"
+AUTO_CHECKOUT_LOOKBACK_DAYS = 7
+
+
+def open_days(today) -> list[dict]:
+    """Employees whose latest punch is a check-in from before today (and within the look-back window)."""
+    start = getdate(today) - timedelta(days=AUTO_CHECKOUT_LOOKBACK_DAYS)
+    return frappe.db.sql(
+        """
+        select c.employee, c.time
+        from `tabEmployee Checkin` c
+        join (select employee, max(time) as latest from `tabEmployee Checkin` group by employee) m
+            on m.employee = c.employee and m.latest = c.time
+        where c.log_type = 'IN' and c.time >= %(start)s and c.time < %(today)s
+        """,
+        {"start": f"{start} 00:00:00", "today": f"{getdate(today)} 00:00:00"},
+        as_dict=True,
+    )
+
+
+def auto_checkout(today=None) -> dict:
+    """Daily at midnight: check out everyone still checked in, at 23:59:59 of their check-in day, and record attendance.
+
+    Runs from the scheduler as the system. Each employee is committed on their own, so one failure does
+    not undo the others.
+    """
+    today = getdate(today or nowdate())
+    done, failed = [], []
+    for row in open_days(today):
+        employee = frappe.db.get_value("Employee", row.employee, ["name", "company", "employee_name"], as_dict=True)
+        if not employee:
+            continue
+        day = getdate(row.time)
+        try:
+            frappe.get_doc({
+                "doctype": "Employee Checkin", "employee": employee.name, "log_type": "OUT",
+                "time": datetime.combine(day, time(23, 59, 59)), "device_id": AUTO_CHECKOUT_DEVICE,
+                "skip_auto_attendance": 1,
+            }).insert(ignore_permissions=True)
+            attendance, error = _record_attendance(employee, day)
+            frappe.db.commit()
+            done.append({"employee": employee.name, "day": str(day), "attendance": attendance, "error": error})
+        except Exception:  # noqa: BLE001 - one employee must not stop the rest
+            frappe.db.rollback()
+            frappe.log_error(title="Auto check-out failed", message=frappe.get_traceback())
+            failed.append(employee.name)
+    return {"checked_out": done, "failed": failed}
 
 
 @frappe.whitelist(methods=["POST"])

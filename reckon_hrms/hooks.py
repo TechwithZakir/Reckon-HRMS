@@ -119,6 +119,8 @@ website_route_rules = [
 scheduler_events = {
     "cron": {
         "* * * * *": ["reckon_hrms.reckon_hrms.doctype.hrms_attendance_device.hrms_attendance_device.run_due_devices"],
+        # Just after midnight (site time zone): check out anyone still checked in and record their attendance.
+        "1 0 * * *": ["reckon_hrms.api.attendance.auto_checkout"],
     },
 }
 
