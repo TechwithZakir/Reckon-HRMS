@@ -93,13 +93,16 @@ def _upsert_attendance(employee: dict, day) -> str | None:
         limit_page_length=1,
     )
     row = existing[0] if existing else None
+    before = 0
     if row and row.docstatus == 1:
         if row.status not in PUNCH_STATUSES:
             return row.name  # HR marked the day (leave, absent): the punch does not overrule it
         doc = frappe.get_doc("Attendance", row.name)
+        before = flt(doc.get("working_hours"))
         doc.db_set(values, update_modified=True)
     elif row:
         doc = frappe.get_doc("Attendance", row.name)
+        before = flt(doc.get("working_hours"))
         doc.update({"status": "Present", **values})
         doc.save(ignore_permissions=True)
         doc.submit()
@@ -112,7 +115,72 @@ def _upsert_attendance(employee: dict, day) -> str | None:
     names = [log.name for log in logs]
     if names:
         frappe.db.set_value("Employee Checkin", {"name": ["in", names]}, "attendance", doc.name, update_modified=False)
+    _alert_long_day(employee, day, before, values["working_hours"])
     return doc.name
+
+
+DEFAULT_OVERTIME_ALERT_HOURS = 10.0
+
+
+def overtime_settings(company: str) -> dict:
+    """The company's long-day alert settings; without a record the alert is on at 10 hours for both people."""
+    row = None
+    if frappe.db.exists("DocType", "HRMS Attendance Settings"):
+        row = frappe.db.get_value(
+            "HRMS Attendance Settings", {"company": company},
+            ["overtime_alert_hours", "notify_employee", "notify_reporting_manager", "extra_recipients"], as_dict=True,
+        )
+    if not row:
+        return {"hours": DEFAULT_OVERTIME_ALERT_HOURS, "employee": True, "manager": True, "extra": []}
+    extra = [line.strip() for line in (row.extra_recipients or "").replace(",", "\n").splitlines() if "@" in line]
+    return {"hours": flt(row.overtime_alert_hours), "employee": bool(row.notify_employee),
+            "manager": bool(row.notify_reporting_manager), "extra": extra}
+
+
+def crosses_limit(before, after, limit) -> bool:
+    """True once per day: when this check-out takes the hours above the limit for the first time."""
+    return bool(limit) and flt(limit) > 0 and flt(before) <= flt(limit) < flt(after)
+
+
+def _employee_email(name: str | None) -> str | None:
+    if not name:
+        return None
+    row = frappe.db.get_value("Employee", name, ["user_id", "prefered_email", "company_email", "personal_email"], as_dict=True)
+    if not row:
+        return None
+    for value in (row.prefered_email, row.user_id, row.company_email, row.personal_email):
+        if value and "@" in value:
+            return value
+    return None
+
+
+def _alert_long_day(employee: dict, day, before, after) -> None:
+    """Email the employee, their reporting manager and any extra address when the day passes the limit."""
+    try:
+        settings = overtime_settings(employee.company)
+        if not crosses_limit(before, after, settings["hours"]):
+            return
+        reports_to = frappe.db.get_value("Employee", employee.name, "reports_to")
+        recipients = []
+        if settings["employee"]:
+            recipients.append(_employee_email(employee.name))
+        if settings["manager"]:
+            recipients.append(_employee_email(reports_to))
+        recipients = sorted({r for r in recipients + settings["extra"] if r})
+        if not recipients:
+            return
+        hours = f"{flt(after):.2f}"
+        frappe.sendmail(
+            recipients=recipients,
+            subject=_("Long working day: {0} worked {1} hours on {2}").format(employee.employee_name, hours, day),
+            message=_(
+                "{0} checked in and out for a working time of {1} hours on {2}, above the {3}-hour limit set "
+                "for {4}. This is an automatic notice from Reckon HRMS."
+            ).format(employee.employee_name, hours, day, f"{flt(settings['hours']):g}", employee.company),
+            reference_doctype="Employee", reference_name=employee.name,
+        )
+    except Exception:  # noqa: BLE001 - an alert must never block a check-out
+        frappe.log_error(title="Long working day alert not sent", message=frappe.get_traceback())
 
 
 def _record_attendance(employee: dict, day) -> tuple[str | None, str | None]:

@@ -47,6 +47,8 @@ TENANT_OWNED_DOCTYPES = (
     "HRMS Office Location",
     # A company's ZKTeco / ZKBio Time device and its punch sync.
     "HRMS Attendance Device",
+    # A company's attendance alerts (long working day email).
+    "HRMS Attendance Settings",
 )
 
 

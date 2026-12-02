@@ -10,8 +10,8 @@ from reckon_hrms.seed import fill_weekly_off, weekly_off_days
 
 
 def execute():
-    if not frappe.db.exists("DocType", "Holiday List"):
-        return
+    if not frappe.db.exists("DocType", "Holiday List") or not frappe.db.has_column("Holiday List", "company"):
+        return  # a site whose Holiday List has no Company field has no tenant lists to fill
     for name in frappe.get_all("Holiday List", filters={"company": ["is", "set"]}, pluck="name"):
         if frappe.db.exists("Holiday", {"parent": name, "weekly_off": 1}):
             continue

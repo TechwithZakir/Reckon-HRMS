@@ -153,5 +153,52 @@ class AutoCheckoutTests(unittest.TestCase):
         self.assertIn('"1 0 * * *": ["reckon_hrms.api.attendance.auto_checkout"]', hooks)
 
 
+
+class LongDayAlertTests(unittest.TestCase):
+    def test_alert_fires_once_when_the_limit_is_first_crossed(self):
+        _f, att = _load()
+        self.assertTrue(att.crosses_limit(0, 10.5, 10))
+        self.assertTrue(att.crosses_limit(9.9, 10.01, 10))
+        self.assertFalse(att.crosses_limit(10.5, 11, 10))  # already alerted earlier that day
+        self.assertFalse(att.crosses_limit(0, 10, 10))  # exactly the limit is not over it
+        self.assertFalse(att.crosses_limit(0, 14, 0))  # 0 turns the alert off
+
+    def test_defaults_without_settings(self):
+        frappe, att = _load()
+        frappe.db.exists.return_value = None
+        self.assertEqual(att.overtime_settings("Acme"), {"hours": 10.0, "employee": True, "manager": True, "extra": []})
+
+    def test_employee_manager_and_extra_addresses_are_emailed(self):
+        frappe, att = _load()
+        frappe.sendmail = MagicMock()
+        settings = {"hours": 10.0, "employee": True, "manager": True, "extra": ["hr@acme.test"]}
+        emails = {"HR-EMP-1": "afrina@acme.test", "HR-EMP-BOSS": "boss@acme.test"}
+        frappe.db.get_value.side_effect = lambda dt, name, field, *a, **k: (
+            "HR-EMP-BOSS" if field == "reports_to" else _Dict(user_id=emails.get(name)))
+        with patch.object(att, "overtime_settings", return_value=settings):
+            att._alert_long_day(EMPLOYEE, "2026-12-01", 0, 10.5)
+        kwargs = frappe.sendmail.call_args.kwargs
+        self.assertEqual(kwargs["recipients"], ["afrina@acme.test", "boss@acme.test", "hr@acme.test"])
+        self.assertIn("10.50", kwargs["subject"])
+
+    def test_manager_can_be_left_out_and_no_mail_below_limit(self):
+        frappe, att = _load()
+        frappe.sendmail = MagicMock()
+        frappe.db.get_value.side_effect = lambda dt, name, field, *a, **k: (
+            "HR-EMP-BOSS" if field == "reports_to" else _Dict(user_id=f"{name}@acme.test"))
+        with patch.object(att, "overtime_settings", return_value={"hours": 10.0, "employee": True, "manager": False, "extra": []}):
+            att._alert_long_day(EMPLOYEE, "2026-12-01", 0, 11)
+            self.assertEqual(frappe.sendmail.call_args.kwargs["recipients"], ["HR-EMP-1@acme.test"])
+            frappe.sendmail.reset_mock()
+            att._alert_long_day(EMPLOYEE, "2026-12-01", 0, 8)
+            frappe.sendmail.assert_not_called()
+
+    def test_a_mail_failure_never_blocks_the_check_out(self):
+        frappe, att = _load()
+        with patch.object(att, "overtime_settings", side_effect=Exception("db down")):
+            att._alert_long_day(EMPLOYEE, "2026-12-01", 0, 12)
+        frappe.log_error.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
