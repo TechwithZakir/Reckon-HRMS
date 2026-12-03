@@ -16,6 +16,10 @@ def reporting_roles(perms: list[dict]) -> set[str]:
 
 
 def roles_to_keep(current: list[str], can_report: set[str]) -> list[str]:
+    """The report's roles that can report on its DocType. A report with no roles is open to everyone, so
+    it gets exactly the roles that can report (sorted, to keep the result stable)."""
+    if not current:
+        return sorted(can_report)
     return [role for role in current if role in can_report]
 
 

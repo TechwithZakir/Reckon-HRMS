@@ -63,8 +63,11 @@ class ReportAccessTests(unittest.TestCase):
         keep = report_access.roles_to_keep(["HR Manager", "Employee", "Payroll Manager"], {"Payroll Manager", "HR Manager"})
         self.assertEqual(keep, ["HR Manager", "Payroll Manager"])
 
-    def test_no_role_is_added(self):
+    def test_a_listed_role_is_never_added_to(self):
         self.assertEqual(report_access.roles_to_keep(["Employee"], {"HR Manager"}), [])
+
+    def test_a_report_with_no_roles_is_limited_to_the_roles_that_can_report(self):
+        self.assertEqual(report_access.roles_to_keep([], {"HR User", "HR Manager"}), ["HR Manager", "HR User"])
 
 
 if __name__ == "__main__":
