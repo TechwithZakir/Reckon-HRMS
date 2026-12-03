@@ -114,6 +114,9 @@ website_route_rules = [
     {"from_route": "/hrms-home", "to_route": "hrms_home"},
 ]
 
+# Every migrate: the left menu is rebuilt from menu.py (Frappe's own auto items hidden) and each menu report
+# is shown only to roles that can run it.
+after_migrate = ["reckon_hrms.patches.desk_menu_arrangement.after_migrate"]
 
 # Biometric devices: every minute, queue a punch sync for each enabled ZKTeco / ZKBio Time device that is due.
 scheduler_events = {

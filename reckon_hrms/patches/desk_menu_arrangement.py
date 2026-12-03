@@ -162,12 +162,45 @@ def _sidebar_items() -> list[dict]:
     return items
 
 
+REFERENCE_KEYS = ("type", "label", "link_type", "link_to", "url", "filters")
+
+
+def hidden_base_rows(items: list[dict], base_rows: list[dict], key_of) -> list[dict]:
+    """Hidden reference rows for what Frappe adds to the module sidebar on its own and the menu does not list.
+
+    Frappe 16 builds a base sidebar from the module's contents: its workspace as "Home", a "Reports" heading
+    over its reports, a "Pages" heading over its pages. The menu is the whole sidebar, so every base row whose
+    key is not one of the menu's own rows is hidden. A menu row with the same key replaces the base row.
+    """
+    ours = {key_of(row) for row in items}
+    rows = []
+    for base in base_rows:
+        key = key_of(base)
+        if key in ours:
+            continue
+        row = {field: base.get(field) for field in REFERENCE_KEYS if base.get(field)}
+        row.update({"key": key, "hidden": 1, "added": 0, "child": int(base.get("child") or 0)})
+        rows.append(row)
+    return rows
+
+
+def _base_rows() -> tuple[list[dict], object]:
+    try:
+        from frappe.desk.doctype.sidebar.sidebar import get_computed_base, item_key
+    except ImportError:  # before Frappe 16 there is no computed base
+        return [], None
+    base = get_computed_base(WORKSPACE) or {}
+    return list(base.get("rows") or []), item_key
+
+
 def _rebuild_sidebar():
     """Create or refresh the module Sidebar that drives the Reckon HRMS left nav (Frappe 16 model)."""
     if not frappe.db.exists("Module Def", WORKSPACE):
         return
     # The app owns the Reckon HRMS Sidebar, so the site customizes it through Custom Sidebar (site-wide).
     items = _sidebar_items()
+    base_rows, key_of = _base_rows()
+    hidden = hidden_base_rows(items, base_rows, key_of) if key_of else []
     existing = frappe.db.get_value("Custom Sidebar", {"module": WORKSPACE, "user": ["is", "not set"]}, "name")
     if existing:
         custom = frappe.get_doc("Custom Sidebar", existing)
@@ -180,10 +213,20 @@ def _rebuild_sidebar():
         # Items nested under an indented heading draw no icon in Frappe 16, so headings are not indented and
         # links are plain rows: each keeps its own icon, as in the Accounts menu.
         custom.append("sidebar_items", row)
+    for row in hidden:
+        custom.append("sidebar_items", row)
     if existing:
         custom.save(ignore_permissions=True)
     else:
         custom.insert(ignore_permissions=True)
+
+
+def after_migrate():
+    """Keep the menu and report access in step with the code on every migrate, not only when a patch is added."""
+    from reckon_hrms.report_access import sync_report_roles
+
+    sync_report_roles()
+    execute()
 
 
 def execute():
