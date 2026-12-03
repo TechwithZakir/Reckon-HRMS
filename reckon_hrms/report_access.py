@@ -43,10 +43,20 @@ def sync_report_roles() -> list[str]:
         ref_doctype = frappe.db.get_value("Report", report, "ref_doctype")
         if not ref_doctype:
             continue
+        can_report = reporting_roles(_doctype_perms(ref_doctype))
+        if can_report and not frappe.db.exists("Has Role", {"parenttype": "Report", "parent": report}):
+            # Frappe counts roles on the Report itself to tell "no roles, open to all" from restricted, and
+            # a Custom Role does not change that count. So a report with none gets its roles directly.
+            doc = frappe.get_doc("Report", report)
+            for role in roles_to_keep([], can_report):
+                doc.append("roles", {"role": role})
+            doc.save(ignore_permissions=True)
+            changed.append(report)
+            continue
         custom_name = frappe.db.get_value("Custom Role", {"report": report}, "name")
         parenttype, parent = ("Custom Role", custom_name) if custom_name else ("Report", report)
         current = frappe.get_all("Has Role", filters={"parenttype": parenttype, "parent": parent}, pluck="role")
-        keep = roles_to_keep(current, reporting_roles(_doctype_perms(ref_doctype)))
+        keep = roles_to_keep(current, can_report)
         if set(keep) == set(current):
             continue
         if custom_name:
