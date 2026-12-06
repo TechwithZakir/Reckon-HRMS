@@ -134,3 +134,6 @@ after_request = ["reckon_hrms.pwa.rebrand_response"]
 aura_agents = {"hrms_setup": "reckon_hrms.ai_agent.chat"}
 # A plain question that is really a request for that agent starts it (the function returns its first message, or None).
 aura_agent_intents = {"hrms_setup": "reckon_hrms.ai_agent.intent"}
+
+# Frappe keeps one controller per DocType (the last installed app's); this one composes HRMS' and Reckon Accounts'.
+override_doctype_class = {"Payment Entry": "reckon_hrms.overrides.payment_entry.PaymentEntry"}
