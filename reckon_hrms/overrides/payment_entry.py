@@ -1,9 +1,11 @@
 """One Payment Entry controller for sites that run HRMS and Reckon Accounts together.
 
 Frappe keeps only the last installed app's ``override_doctype_class`` for a DocType. HRMS registers one for Payment
-Entry (employee payments) and Reckon Accounts registers another (Office Expense, direct income/expense vouchers
-with no party). Reckon HRMS installs after both, so its registration is the one that wins: it composes the others'
-classes so none of their behaviour is dropped.
+Entry (employee payments), ReckonBooks registers another (Office Expense) and Reckon Accounts a third (direct
+income/expense vouchers with no party). Reckon HRMS installs after them, so its registration is the one that wins:
+it composes the others' classes so none of their behaviour is dropped. Leave an app out of the list below and its
+Payment Entry behaviour silently stops happening: that is how Office Expense came to fail with "Party Type is
+mandatory" once it moved from reckon_accounts into reckon_accounts_saas.
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ def _optional(path: str):
 
 
 PaymentEntry = compose(
+    # ReckonBooks owns Office Expense since the carve-out; reckon_accounts still has it
+    # on sites that have not moved, and _optional drops whichever app is not there.
+    _optional("reckon_accounts_saas.overrides.payment_entry.PaymentEntry"),
     _optional("reckon_accounts.overrides.payment_entry.PaymentEntry"),
     _optional("hrms.overrides.employee_payment_entry.EmployeePaymentEntry"),
 )
