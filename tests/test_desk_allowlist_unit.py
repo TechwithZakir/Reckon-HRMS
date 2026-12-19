@@ -89,6 +89,36 @@ class HolidayAssignmentTests(unittest.TestCase):
         self.assertIn("reckon_hrms.patches.holiday_list_and_workspace.after_migrate", hooks.after_migrate)
         self.assertTrue(callable(holiday_list_and_workspace.after_migrate))
 
+    def test_the_shared_catalog_masters_get_their_company_field_on_every_migrate(self):
+        """shared_or_own() filters all nine by company. Without the field the link queries behind
+        Salary Structure, Expense Claim, Leave Application and the Employee form fail with
+        "Unknown column 'company' in 'WHERE'", which is what a fresh site met."""
+        from reckon_hrms import hooks
+        from reckon_hrms.patches import (
+            company_on_more_masters,
+            company_on_shared_masters,
+        )
+
+        self.assertIn("reckon_hrms.patches.company_on_shared_masters.after_migrate", hooks.after_migrate)
+        self.assertIn("reckon_hrms.patches.company_on_more_masters.after_migrate", hooks.after_migrate)
+        self.assertTrue(callable(company_on_shared_masters.after_migrate))
+        self.assertTrue(callable(company_on_more_masters.after_migrate))
+
+    def test_each_shared_catalog_field_is_only_created_when_it_is_missing(self):
+        """Running it on every migrate is only safe while every step is get-or-create."""
+        import inspect
+
+        from reckon_hrms.patches import (
+            company_on_more_masters,
+            company_on_shared_masters,
+        )
+
+        shared = inspect.getsource(company_on_shared_masters.execute)
+        self.assertIn('frappe.db.has_column(doctype, "company")', shared)
+        self.assertIn('frappe.db.exists("Custom Field", name)', shared)
+        more = inspect.getsource(company_on_more_masters.execute)
+        self.assertIn('not frappe.db.has_column("Salary Component", "component_type")', more)
+
     def test_the_company_field_is_only_created_when_it_is_missing(self):
         """Running it on every migrate is only safe while the step is get-or-create."""
         import inspect

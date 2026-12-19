@@ -22,3 +22,8 @@ def execute():
     if frappe.db.has_column("Salary Component", "component_type"):
         for name in frappe.get_all("Salary Component", filters={"salary_component": ["like", "Provident Fund%"], "component_type": ["in", ["", None]]}, pluck="name"):
             frappe.db.set_value("Salary Component", name, "component_type", "Provident Fund", update_modified=False)
+
+
+def after_migrate():
+    """Add the Component Type field on every migrate; a fresh site never ran this patch."""
+    execute()

@@ -120,6 +120,12 @@ after_migrate = [
     "reckon_hrms.patches.desk_menu_arrangement.after_migrate",
     # Holiday List needs its Company field on a fresh site too, where patches never ran.
     "reckon_hrms.patches.holiday_list_and_workspace.after_migrate",
+    # The shared catalog masters need theirs for the same reason: shared_or_own() filters all
+    # nine by company, so without the field the link queries behind Salary Structure, Expense
+    # Claim, Leave Application and the Employee form fail with an unknown column.
+    "reckon_hrms.patches.company_on_shared_masters.after_migrate",
+    # Component Type, which the payroll reports select, is added the same way.
+    "reckon_hrms.patches.company_on_more_masters.after_migrate",
 ]
 
 # Biometric devices: every minute, queue a punch sync for each enabled ZKTeco / ZKBio Time device that is due.
