@@ -126,6 +126,12 @@ after_migrate = [
     "reckon_hrms.patches.company_on_shared_masters.after_migrate",
     # Component Type, which the payroll reports select, is added the same way.
     "reckon_hrms.patches.company_on_more_masters.after_migrate",
+    # Company.reckon_industry, which Guided setup, the AI setup and HR Studio all read. Must come
+    # before attendance_deduction_policy, whose fields are inserted after it.
+    "reckon_hrms.patches.company_industry_field.after_migrate",
+    "reckon_hrms.patches.attendance_deduction_policy.after_migrate",
+    # The Salary Slip payment-hold fields payroll reads when it decides which slips to pay.
+    "reckon_hrms.patches.payment_hold_fields.after_migrate",
 ]
 
 # Biometric devices: every minute, queue a punch sync for each enabled ZKTeco / ZKBio Time device that is due.

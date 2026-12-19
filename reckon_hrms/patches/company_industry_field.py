@@ -17,3 +17,10 @@ def execute():
         "description": "Chosen at onboarding. Sets which starter masters were seeded.",
     }).insert(ignore_permissions=True)
     frappe.clear_cache(doctype="Company")
+
+
+def after_migrate():
+    """A fresh site has this patch logged without ever running it, and the Guided setup, the AI
+    setup and the HR Studio all read ``Company.reckon_industry``: without the column they fail
+    with "Unknown column 'reckon_industry'". Get-or-create, so repeating it costs nothing."""
+    execute()

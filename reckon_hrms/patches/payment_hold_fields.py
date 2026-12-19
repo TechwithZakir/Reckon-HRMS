@@ -19,3 +19,9 @@ def execute():
         frappe.get_doc({"doctype": "Custom Field", "dt": "Salary Slip", "insert_after": "payroll_entry",
                         **field}).insert(ignore_permissions=True)
     frappe.clear_cache(doctype="Salary Slip")
+
+
+def after_migrate():
+    """Added on every migrate: a fresh site logs this patch without running it, and payroll
+    reads ``reckon_payment_hold`` when it decides which slips to pay."""
+    execute()

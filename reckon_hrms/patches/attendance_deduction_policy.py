@@ -19,3 +19,9 @@ def execute():
         frappe.get_doc({"doctype": "Custom Field", "dt": "Company", "insert_after": "reckon_industry",
                         **field}).insert(ignore_permissions=True)
     frappe.clear_cache(doctype="Company")
+
+
+def after_migrate():
+    """Added on every migrate, because a fresh site logs this patch without running it.
+    Runs after ``company_industry_field``, which these fields are inserted after."""
+    execute()

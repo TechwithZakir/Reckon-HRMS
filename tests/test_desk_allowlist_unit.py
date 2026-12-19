@@ -104,6 +104,42 @@ class HolidayAssignmentTests(unittest.TestCase):
         self.assertTrue(callable(company_on_shared_masters.after_migrate))
         self.assertTrue(callable(company_on_more_masters.after_migrate))
 
+    def test_the_company_and_salary_slip_fields_are_added_on_every_migrate_too(self):
+        """Three more patches a fresh site logged without running. HR Studio met the first of
+        them as "Unknown column 'reckon_industry'". The industry field must be hooked before the
+        deduction policy, whose fields are inserted after it."""
+        from reckon_hrms import hooks
+        from reckon_hrms.patches import (
+            attendance_deduction_policy,
+            company_industry_field,
+            payment_hold_fields,
+        )
+
+        for module, path in (
+            (company_industry_field, "reckon_hrms.patches.company_industry_field.after_migrate"),
+            (attendance_deduction_policy, "reckon_hrms.patches.attendance_deduction_policy.after_migrate"),
+            (payment_hold_fields, "reckon_hrms.patches.payment_hold_fields.after_migrate"),
+        ):
+            self.assertIn(path, hooks.after_migrate)
+            self.assertTrue(callable(module.after_migrate))
+        self.assertLess(
+            hooks.after_migrate.index("reckon_hrms.patches.company_industry_field.after_migrate"),
+            hooks.after_migrate.index("reckon_hrms.patches.attendance_deduction_policy.after_migrate"),
+        )
+
+    def test_each_of_those_fields_is_only_created_when_it_is_missing(self):
+        """Running them on every migrate is only safe while every step is get-or-create."""
+        import inspect
+
+        from reckon_hrms.patches import (
+            attendance_deduction_policy,
+            company_industry_field,
+            payment_hold_fields,
+        )
+
+        for module in (company_industry_field, attendance_deduction_policy, payment_hold_fields):
+            self.assertIn('frappe.db.exists("Custom Field"', inspect.getsource(module.execute))
+
     def test_each_shared_catalog_field_is_only_created_when_it_is_missing(self):
         """Running it on every migrate is only safe while every step is get-or-create."""
         import inspect
