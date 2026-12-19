@@ -32,6 +32,24 @@ def _ensure_holiday_list_company():
         }).insert(ignore_permissions=True)
 
 
+def _fill_company_on_default_calendars():
+    """Give each company's own calendar its company.
+
+    The field arrives empty on a site whose Holiday Lists predate it, and a calendar with no
+    company is invisible to every company-filtered lookup. A list a company already names as
+    its default plainly belongs to that company, so that is the one link safe to infer; a list
+    that already names a company is left alone.
+    """
+    for company, holiday_list in frappe.get_all(
+        "Company", filters={"default_holiday_list": ["is", "set"]},
+        fields=["name", "default_holiday_list"], as_list=True
+    ):
+        if frappe.db.exists("Holiday List", holiday_list) and not frappe.db.get_value(
+            "Holiday List", holiday_list, "company"
+        ):
+            frappe.db.set_value("Holiday List", holiday_list, "company", company, update_modified=False)
+
+
 def _group_workspace_links():
     if not frappe.db.exists("Workspace", WORKSPACE):
         return
@@ -65,5 +83,6 @@ def after_migrate():
 
 def execute():
     _ensure_holiday_list_company()
+    _fill_company_on_default_calendars()
     _group_workspace_links()
     frappe.clear_cache()
