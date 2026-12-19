@@ -140,6 +140,31 @@ class HolidayAssignmentTests(unittest.TestCase):
         for module in (company_industry_field, attendance_deduction_policy, payment_hold_fields):
             self.assertIn('frappe.db.exists("Custom Field"', inspect.getsource(module.execute))
 
+    def test_the_modules_own_roles_are_created_on_every_migrate(self):
+        """Other Reckon apps ship roles as fixtures, which migrate syncs. These are made in a patch,
+        so a fresh site had none of the three, nor Payroll Manager, nor a single Custom DocPerm:
+        the roles could not be granted at all, and HR home fell back to the self-service view."""
+        from reckon_hrms import hooks
+        from reckon_hrms.patches import grant_module_roles, payroll_manager_role
+
+        for module, path in (
+            (grant_module_roles, "reckon_hrms.patches.grant_module_roles.after_migrate"),
+            (payroll_manager_role, "reckon_hrms.patches.payroll_manager_role.after_migrate"),
+        ):
+            self.assertIn(path, hooks.after_migrate)
+            self.assertTrue(callable(module.after_migrate))
+
+    def test_the_roles_and_their_permissions_are_only_created_when_missing(self):
+        """Running them on every migrate is only safe while every step is get-or-create."""
+        import inspect
+
+        from reckon_hrms.patches import grant_module_roles, payroll_manager_role
+
+        for module in (grant_module_roles, payroll_manager_role):
+            source = inspect.getsource(module.execute)
+            self.assertIn('frappe.db.exists("Role"', source)
+            self.assertIn('frappe.db.exists("Custom DocPerm"', source)
+
     def test_each_shared_catalog_field_is_only_created_when_it_is_missing(self):
         """Running it on every migrate is only safe while every step is get-or-create."""
         import inspect

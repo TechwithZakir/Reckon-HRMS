@@ -132,6 +132,10 @@ after_migrate = [
     "reckon_hrms.patches.attendance_deduction_policy.after_migrate",
     # The Salary Slip payment-hold fields payroll reads when it decides which slips to pay.
     "reckon_hrms.patches.payment_hold_fields.after_migrate",
+    # The module's own roles and their document permissions. Other Reckon apps ship roles as
+    # fixtures, which migrate syncs; these are made in a patch, so a fresh site had none at all.
+    "reckon_hrms.patches.grant_module_roles.after_migrate",
+    "reckon_hrms.patches.payroll_manager_role.after_migrate",
 ]
 
 # Biometric devices: every minute, queue a punch sync for each enabled ZKTeco / ZKBio Time device that is due.

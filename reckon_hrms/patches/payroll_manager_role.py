@@ -27,3 +27,9 @@ def execute():
             **{k: flags.get(k, 0) for k in ("read", "write", "create", "delete", "submit", "cancel")},
         }).insert(ignore_permissions=True)
     frappe.clear_cache()
+
+
+def after_migrate():
+    """Created on every migrate for the same reason: without the role, a Tenant User Assignment
+    cannot carry ``module_role`` "Payroll Manager", and payroll's own gate has nothing to admit."""
+    execute()

@@ -41,3 +41,10 @@ def execute():
                 }
             ).insert(ignore_permissions=True)
     frappe.clear_cache()
+
+
+def after_migrate():
+    """A fresh site logs this patch without running it, so none of the three roles existed and no
+    Custom DocPerm was written: the module's roles could not be granted to anyone, and the HR home
+    page fell back to the self-service view for every tenant user. Every step is get-or-create."""
+    execute()
