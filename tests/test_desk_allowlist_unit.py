@@ -80,6 +80,24 @@ class HolidayAssignmentTests(unittest.TestCase):
 
         self.assertIn("reckon_hrms.tenancy_hooks.ensure_holiday_assignment", hooks.doc_events["Employee"]["after_insert"])
 
+    def test_holiday_list_gets_its_company_field_on_every_migrate(self):
+        """Installing an app logs its patches as run without running them, so a fresh site would
+        never get the Custom Field that every Holiday List company filter depends on."""
+        from reckon_hrms import hooks
+        from reckon_hrms.patches import holiday_list_and_workspace
+
+        self.assertIn("reckon_hrms.patches.holiday_list_and_workspace.after_migrate", hooks.after_migrate)
+        self.assertTrue(callable(holiday_list_and_workspace.after_migrate))
+
+    def test_the_company_field_is_only_created_when_it_is_missing(self):
+        """Running it on every migrate is only safe while the step is get-or-create."""
+        import inspect
+
+        from reckon_hrms.patches import holiday_list_and_workspace
+
+        source = inspect.getsource(holiday_list_and_workspace._ensure_holiday_list_company)
+        self.assertIn('if not frappe.db.exists("Custom Field", name)', source)
+
 
 class PayrollPaymentRowsTests(unittest.TestCase):
     def test_the_payment_debits_each_employee_on_the_payable_account(self):

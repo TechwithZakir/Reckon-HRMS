@@ -52,6 +52,17 @@ def _group_workspace_links():
     ws.save(ignore_permissions=True)
 
 
+def after_migrate():
+    """Keep the Company field and the workspace grouping in step with the code on every migrate.
+
+    Installing an app marks its patches as already run without executing them, so on a fresh
+    site this patch never created the Custom Field, and every query that filters Holiday List
+    by company failed with ``Unknown column 'company' in 'WHERE'``. Both steps are get-or-create,
+    so running them each migrate costs nothing and cannot drift.
+    """
+    execute()
+
+
 def execute():
     _ensure_holiday_list_company()
     _group_workspace_links()
