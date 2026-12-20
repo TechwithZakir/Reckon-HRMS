@@ -88,7 +88,9 @@ MENU = (
         ("Report", "Accrued Earnings Report"),
         ("Report", "Income Tax Computation"),
         ("Report", "Income Tax Deductions"),
-        ("Report", "Professional Tax Deductions"),
+        # Professional Tax Deductions and Provident Fund Deductions were India-only reports that
+        # hrms no longer ships (gone by v16.61.0), so naming them here only invites the question
+        # of why they never appear. _exists() already skipped them; this says so out loud.
     )),
 )
 
@@ -150,6 +152,4 @@ ICONS = {
     "Accrued Earnings Report": "file-text",
     "Income Tax Computation": "calculator",
     "Income Tax Deductions": "calculator",
-    "Professional Tax Deductions": "calculator",
-    "Provident Fund Deductions": "piggy-bank",
 }

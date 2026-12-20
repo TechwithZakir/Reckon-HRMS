@@ -117,6 +117,10 @@ website_route_rules = [
 # Every migrate: the left menu is rebuilt from menu.py (Frappe's own auto items hidden) and each menu report
 # is shown only to roles that can run it.
 after_migrate = [
+    # The Desk workspace itself. It must come first: the two entries below rebuild its links and
+    # its cards, and both return early when it does not exist, so without this the HR landing page
+    # never appears on a site where the patches were marked complete at install.
+    "reckon_hrms.patches.create_workspace.after_migrate",
     "reckon_hrms.patches.desk_menu_arrangement.after_migrate",
     # Holiday List needs its Company field on a fresh site too, where patches never ran.
     "reckon_hrms.patches.holiday_list_and_workspace.after_migrate",

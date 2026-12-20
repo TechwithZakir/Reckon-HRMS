@@ -89,6 +89,42 @@ class HolidayAssignmentTests(unittest.TestCase):
         self.assertIn("reckon_hrms.patches.holiday_list_and_workspace.after_migrate", hooks.after_migrate)
         self.assertTrue(callable(holiday_list_and_workspace.after_migrate))
 
+    def test_the_workspace_itself_is_built_on_every_migrate(self):
+        """The two patches that fill the HR landing page in both open with
+        ``if not frappe.db.exists("Workspace", ...)`` and return, so on a site that logged its
+        patches at install without running them the page never appeared and nothing complained.
+        Building it must therefore come first in the list, before the two that fill it."""
+        import sys
+        import types
+
+        for name in ("frappe", "frappe.utils"):
+            sys.modules.setdefault(name, types.ModuleType(name))
+        from reckon_hrms import hooks
+        from reckon_hrms.patches import create_workspace
+
+        path = "reckon_hrms.patches.create_workspace.after_migrate"
+        self.assertIn(path, hooks.after_migrate)
+        self.assertTrue(callable(create_workspace.after_migrate))
+        for dependent in (
+            "reckon_hrms.patches.desk_menu_arrangement.after_migrate",
+            "reckon_hrms.patches.holiday_list_and_workspace.after_migrate",
+        ):
+            self.assertLess(hooks.after_migrate.index(path), hooks.after_migrate.index(dependent), dependent)
+
+    def test_only_the_menu_module_writes_the_workspace_links(self):
+        """``holiday_list_and_workspace`` used to group the same links from a shorter list of its
+        own and ran after ``desk_menu_arrangement``, so once the workspace existed it would have
+        cut the ten-group menu back to four groups of DocTypes with no reports at all. Read as
+        text, so the assertion needs no Frappe."""
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "reckon_hrms" / "patches" / "holiday_list_and_workspace.py"
+        ).read_text(encoding="utf-8")
+        body = source.split('"""', 2)[-1]
+        self.assertNotIn("WORKSPACE_GROUPS", body)
+        self.assertNotIn('append("links"', body)
+        self.assertEqual(len(MENU), 10)
+
     def test_the_shared_catalog_masters_get_their_company_field_on_every_migrate(self):
         """shared_or_own() filters all nine by company. Without the field the link queries behind
         Salary Structure, Expense Claim, Leave Application and the Employee form fail with

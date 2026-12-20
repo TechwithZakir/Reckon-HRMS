@@ -1,22 +1,17 @@
-"""Add a Company field to Holiday List, and group the Reckon HRMS workspace into its four modules.
+"""Add a Company field to Holiday List, so each tenant's calendar is its own.
 
 Holiday List has no Company field in Frappe HRMS, so a default calendar would be shared by all
-tenants. This adds a Company link (a Custom Field) so each tenant's calendar is its own.
-The workspace links group the Desk sidebar by module. Idempotent.
+tenants. This adds a Company link (a Custom Field) and fills it in on calendars that predate it.
+Idempotent.
+
+This patch used to group the workspace's links as well, from a shorter list of its own. That
+fought ``desk_menu_arrangement``, which builds the same links from ``reckon_hrms.menu.MENU`` and
+runs just before it on every migrate: whichever ran last won, and this one ran last, so the full
+ten-group menu would have been cut back to four groups of DocTypes with no reports. ``menu.py``
+is the single source for the menu, as its own docstring says, so the grouping lives only there.
 """
 
 import frappe
-
-from reckon_hrms.constants import MODULE_FEATURES  # noqa: F401  (documents the four modules)
-
-WORKSPACE_GROUPS = (
-    ("People", ("Employee", "Department", "Designation")),
-    ("Time & Attendance", ("Attendance", "Shift Type", "Shift Assignment", "Holiday List")),
-    ("Leave", ("Leave Application", "Leave Type")),
-    ("Payroll", ("Salary Structure", "Salary Structure Assignment", "Payroll Entry", "Salary Slip",
-                 "Salary Component")),
-)
-WORKSPACE = "Reckon HRMS"
 
 
 def _ensure_holiday_list_company():
@@ -50,28 +45,8 @@ def _fill_company_on_default_calendars():
             frappe.db.set_value("Holiday List", holiday_list, "company", company, update_modified=False)
 
 
-def _group_workspace_links():
-    if not frappe.db.exists("Workspace", WORKSPACE):
-        return
-    ws = frappe.get_doc("Workspace", WORKSPACE)
-    wanted = []
-    for group, doctypes in WORKSPACE_GROUPS:
-        wanted.append({"type": "Card Break", "label": group})
-        for doctype in doctypes:
-            if frappe.db.exists("DocType", doctype):
-                wanted.append({"type": "Link", "link_type": "DocType", "link_to": doctype, "label": doctype})
-    current = [(row.type, row.label, row.link_to) for row in ws.links]
-    target = [(row["type"], row["label"], row.get("link_to")) for row in wanted]
-    if current == target:
-        return
-    ws.set("links", [])
-    for row in wanted:
-        ws.append("links", row)
-    ws.save(ignore_permissions=True)
-
-
 def after_migrate():
-    """Keep the Company field and the workspace grouping in step with the code on every migrate.
+    """Keep the Holiday List Company field in step with the code on every migrate.
 
     Installing an app marks its patches as already run without executing them, so on a fresh
     site this patch never created the Custom Field, and every query that filters Holiday List
@@ -84,5 +59,4 @@ def after_migrate():
 def execute():
     _ensure_holiday_list_company()
     _fill_company_on_default_calendars()
-    _group_workspace_links()
     frappe.clear_cache()
