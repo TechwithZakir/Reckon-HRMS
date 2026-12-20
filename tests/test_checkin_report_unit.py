@@ -122,8 +122,9 @@ class ReportRowTests(unittest.TestCase):
         self.assertEqual([r["working_hours"] for r in rows], [1.40, 1.84])
         self.assertEqual((rows[0]["first_in"], rows[0]["last_out"], rows[0]["punches"], rows[0]["auto_checkout"]),
                          ("15:50", "23:50", 4, 1))
+        self.assertEqual([r["working_time"] for r in rows], ["1:24", "1:51"])  # shown as H:MM
         hours = {s["label"]: s["value"] for s in rep.summary(rows)}["Hours worked"]
-        self.assertEqual(hours, 3.24)  # the card is the sum of the rows
+        self.assertEqual(hours, "3:15")  # the card is the sum of the rows' exact time
 
     def test_unmatched_and_repeated_punches(self):
         _f, rep = _load()
@@ -160,11 +161,16 @@ class ReportRowTests(unittest.TestCase):
 
     def test_summary_counts(self):
         _f, rep = _load()
-        rows = [{"first_in": "10:15", "late_minutes": 15, "early_minutes": 0, "working_hours": 7.75},
-                {"first_in": "09:00", "late_minutes": 0, "early_minutes": 30, "working_hours": 8},
-                {"first_in": None, "late_minutes": 0, "early_minutes": 0, "working_hours": 0}]
+        rows = [{"first_in": "10:15", "late_minutes": 15, "early_minutes": 0, "working_seconds": 7.75 * 3600},
+                {"first_in": "09:00", "late_minutes": 0, "early_minutes": 30, "working_seconds": 8 * 3600},
+                {"first_in": None, "late_minutes": 0, "early_minutes": 0, "working_seconds": 0}]
         values = {s["label"]: s["value"] for s in rep.summary(rows)}
-        self.assertEqual(values, {"Days checked in": 2, "Late entries": 1, "Early exits": 1, "Hours worked": 15.75})
+        self.assertEqual(values, {"Days checked in": 2, "Late entries": 1, "Early exits": 1, "Hours worked": "15:45"})
+
+    def test_hours_minutes(self):
+        _f, rep = _load()
+        self.assertEqual([rep.hours_minutes(s) for s in (0, 29, 30, 57 * 60, 5038, 36000, 100 * 3600 + 59 * 60)],
+                         ["0:00", "0:00", "0:01", "0:57", "1:24", "10:00", "100:59"])
 
 
 if __name__ == "__main__":

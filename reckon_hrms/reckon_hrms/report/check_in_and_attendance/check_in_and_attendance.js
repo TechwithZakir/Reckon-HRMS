@@ -25,6 +25,10 @@ frappe.query_reports["Check-in and Attendance"] = {
 			});
 	},
 	formatter(value, row, column, data, default_formatter) {
+		// Hours are shown as H:MM (1:24 is one hour 24 minutes); the cell keeps decimal hours for sorting and export.
+		if (column.fieldname === "working_hours" && data && data.working_time) {
+			return `<div style="text-align: right">${frappe.utils.escape_html(data.working_time)}</div>`;
+		}
 		value = default_formatter(value, row, column, data);
 		if (!data) return value;
 		if ((column.fieldname === "late_minutes" && data.late_minutes) || (column.fieldname === "early_minutes" && data.early_minutes)) {

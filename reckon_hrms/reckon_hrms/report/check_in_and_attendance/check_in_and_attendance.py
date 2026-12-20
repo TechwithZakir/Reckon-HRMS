@@ -2,7 +2,8 @@
 late entry and early exit (after the shift's grace time) and the attendance status.
 
 Hours are the sum of the day's IN -> OUT pairs (reckon_hrms.punch_hours has the rules), not first
-check-in to last check-out, so a break between two sessions is not counted.
+check-in to last check-out, so a break between two sessions is not counted. They are shown as H:MM
+(1:24 is one hour 24 minutes); the row keeps decimal hours as well (1.40) for exports and sums.
 
 An employee sees only their own days. HR and company admins see every employee of their company
 (the platform's tenant rules limit the Employee list to the company).
@@ -57,6 +58,12 @@ def _employees(filters, admin: bool) -> list[dict]:
                            limit_page_length=0)
 
 
+def hours_minutes(seconds) -> str:
+    """Seconds as H:MM, to the nearest minute: 5038 -> 1:24."""
+    minutes = int(flt(seconds) / 60 + 0.5)  # half a minute rounds up
+    return f"{minutes // 60}:{minutes % 60:02d}"
+
+
 def _time(value):
     return value.strftime("%H:%M") if value else None
 
@@ -77,7 +84,7 @@ def build_rows(employees, days, checkins, attendance, shift_of, marks_of, includ
             ins = [log.time for log in logs if log.log_type == "IN"]
             outs = [log.time for log in logs if log.log_type == "OUT"]
             first_in, last_out = (ins[0] if ins else None), (outs[-1] if outs else None)
-            hours = round(worked.get(day, 0) / 3600, 2)
+            seconds = worked.get(day, 0)
             shift = shift_of(emp, day)
             marks = marks_of(shift, day, first_in, last_out)
             if att:
@@ -89,7 +96,8 @@ def build_rows(employees, days, checkins, attendance, shift_of, marks_of, includ
             rows.append({
                 "date": day, "employee": emp.name, "employee_name": emp.employee_name, "department": emp.department,
                 "shift": shift.name if shift else None, "first_in": _time(first_in), "last_out": _time(last_out),
-                "working_hours": hours, "late_minutes": marks["late_minutes"], "early_minutes": marks["early_minutes"],
+                "working_hours": round(seconds / 3600, 2), "working_seconds": seconds,
+                "working_time": hours_minutes(seconds), "late_minutes": marks["late_minutes"], "early_minutes": marks["early_minutes"],
                 "punches": len(logs), "auto_checkout": int(any(getattr(log, "device_id", None) == "Auto check-out" for log in logs)),
                 "status": status, "attendance": att.name if att else None,
             })
@@ -102,8 +110,8 @@ def summary(rows) -> list[dict]:
         {"label": _("Days checked in"), "value": present, "indicator": "Blue", "datatype": "Int"},
         {"label": _("Late entries"), "value": sum(1 for r in rows if r["late_minutes"]), "indicator": "Orange", "datatype": "Int"},
         {"label": _("Early exits"), "value": sum(1 for r in rows if r["early_minutes"]), "indicator": "Orange", "datatype": "Int"},
-        {"label": _("Hours worked"), "value": round(sum(flt(r["working_hours"]) for r in rows), 2), "indicator": "Green",
-         "datatype": "Float"},
+        {"label": _("Hours worked"), "value": hours_minutes(sum(flt(r.get("working_seconds")) for r in rows)),
+         "indicator": "Green", "datatype": "Data"},
     ]
 
 
@@ -119,7 +127,7 @@ def columns(admin: bool) -> list[dict]:
         {"fieldname": "shift", "label": _("Shift"), "fieldtype": "Link", "options": "Shift Type", "width": 120},
         {"fieldname": "first_in", "label": _("Check In"), "fieldtype": "Data", "width": 85},
         {"fieldname": "last_out", "label": _("Check Out"), "fieldtype": "Data", "width": 85},
-        {"fieldname": "working_hours", "label": _("Hours"), "fieldtype": "Float", "precision": 2, "width": 80},
+        {"fieldname": "working_hours", "label": _("Hours (h:mm)"), "fieldtype": "Float", "precision": 2, "width": 80},
         {"fieldname": "late_minutes", "label": _("Late (min)"), "fieldtype": "Int", "width": 90},
         {"fieldname": "early_minutes", "label": _("Early Exit (min)"), "fieldtype": "Int", "width": 115},
         {"fieldname": "punches", "label": _("Punches"), "fieldtype": "Int", "width": 80},
