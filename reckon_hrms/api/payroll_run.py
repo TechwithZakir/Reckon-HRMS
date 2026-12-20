@@ -26,6 +26,13 @@ def _gate(doctype: str, ptype: str = "read"):
 
 
 def _month_bounds(month: str):
+    """Starting a run always acts on a month, so a blank one is a missing field, not this month.
+
+    ``getdate("-01")`` fills the missing parts from today, which would have started a run for
+    whatever month it happens to be rather than saying the field was left empty.
+    """
+    if not (month or "").strip():
+        frappe.throw(_("Choose a month."), title=_("Month is required"))
     try:
         first = get_first_day(getdate(f"{month}-01"))
     except (frappe.ValidationError, TypeError, ValueError):

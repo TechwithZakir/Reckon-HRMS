@@ -17,7 +17,19 @@ from reckon_hrms.api.scope import shared_or_own
 PAYROLL_ROLES = ["HR Manager", "Payroll Manager", "System Manager"]
 
 
-def _month_bounds(month: str):
+def _month_bounds(month: str, *, required: bool = True):
+    """The month's first day and the next month's, or (None, None) when none was chosen.
+
+    A blank month is not the same as a bad one. Left to itself ``getdate("-01")`` quietly fills
+    the missing parts from today, so an empty filter used to return the current month's figures
+    as though the person had asked for them. Now it answers plainly: screens that open before a
+    month is picked pass ``required=False`` and get nothing back to show, while anything that
+    acts on a month says so.
+    """
+    if not (month or "").strip():
+        if required:
+            frappe.throw(_("Choose a month."), title=_("Month is required"))
+        return None, None
     try:
         start = getdate(f"{month}-01")
     except (frappe.ValidationError, TypeError, ValueError):
@@ -32,11 +44,24 @@ def _company_for(company: str | None) -> str:
     return own
 
 
+def _empty_sheet(company: str, month: str) -> dict:
+    """What the payout screen shows before a month is chosen: the same shape, with nothing in it."""
+    return {
+        "company": company, "month": month, "rows": [],
+        "earning_names": [], "deduction_names": [],
+        "totals": {"base": 0, "gross": 0, "total_deduction": 0, "net": 0},
+        "components": frappe.get_all("Salary Component", filters=shared_or_own("Salary Component"),
+                                     fields=["name", "type"], order_by="name asc", limit_page_length=0),
+    }
+
+
 @frappe.whitelist(methods=["GET"])
 def payout_sheet(month: str, company: str | None = None) -> dict:
     frappe.only_for(PAYROLL_ROLES)
     company = _company_for(company)
-    start, next_start = _month_bounds(month)
+    start, next_start = _month_bounds(month, required=False)
+    if start is None:
+        return _empty_sheet(company, month)
 
     employees = frappe.get_all(
         "Employee", filters={"company": company, "status": "Active"},
