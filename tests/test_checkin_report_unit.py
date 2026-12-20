@@ -20,7 +20,8 @@ def _load():
     frappe.throw = MagicMock(side_effect=ValueError)
     frappe.PermissionError = PermissionError
     utils = types.ModuleType("frappe.utils")
-    utils.getdate = lambda v=None: v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
+    utils.getdate = lambda v=None: (v.date() if isinstance(v, datetime) else v if isinstance(v, date)
+                                    else date.fromisoformat(str(v)[:10]))
     utils.add_days = lambda v, n: utils.getdate(v) + timedelta(days=n)
     utils.flt = lambda v: float(v or 0)
     utils.get_first_day = lambda v: utils.getdate(v).replace(day=1)
@@ -97,12 +98,65 @@ class ReportRowTests(unittest.TestCase):
         rows = rep.build_rows([EMP], [d1, d2, d3], checkins, attendance, lambda e, d: SHIFT, marks)
         self.assertEqual(len(rows), 2)  # the empty day is left out
         first = rows[0]
-        self.assertEqual((first["first_in"], first["last_out"], first["working_hours"]), ("10:15", "18:00", 7.75))
+        # 10:15-13:00 and 14:00-18:00: the lunch break is not worked
+        self.assertEqual((first["first_in"], first["last_out"], first["working_hours"]), ("10:15", "18:00", 6.75))
         self.assertEqual((first["late_minutes"], first["early_minutes"], first["punches"]), (15, 30, 4))
         self.assertEqual((first["status"], first["attendance"]), ("Present", "ATT-1"))
         self.assertEqual(rows[1]["status"], "Checked in")
         with_empty = rep.build_rows([EMP], [d1, d2, d3], checkins, attendance, lambda e, d: SHIFT, marks, include_empty=True)
         self.assertEqual(with_empty[2]["status"], "No check-in")
+
+    def test_hours_are_the_sum_of_in_out_pairs_with_auto_checkout(self):
+        """HR-EMP-00029 on 19-12-2026: two sessions, the second closed by the 23:50 auto check-out."""
+        _f, rep = _load()
+        d18, d19 = date(2026, 12, 18), date(2026, 12, 19)
+        checkins = {
+            (EMP.name, d18): [_Dict(log_type="IN", time=datetime(2026, 12, 18, 21, 59, 23)),
+                              _Dict(log_type="OUT", time=datetime(2026, 12, 18, 23, 50), device_id="Auto check-out")],
+            (EMP.name, d19): [_Dict(log_type="IN", time=datetime(2026, 12, 19, 15, 50, 2)),
+                              _Dict(log_type="OUT", time=datetime(2026, 12, 19, 17, 8, 14)),
+                              _Dict(log_type="IN", time=datetime(2026, 12, 19, 23, 44, 14)),
+                              _Dict(log_type="OUT", time=datetime(2026, 12, 19, 23, 50), device_id="Auto check-out")],
+        }
+        rows = rep.build_rows([EMP], [d19, d18], checkins, {}, lambda e, d: SHIFT, marks)
+        self.assertEqual([r["working_hours"] for r in rows], [1.40, 1.84])
+        self.assertEqual((rows[0]["first_in"], rows[0]["last_out"], rows[0]["punches"], rows[0]["auto_checkout"]),
+                         ("15:50", "23:50", 4, 1))
+        hours = {s["label"]: s["value"] for s in rep.summary(rows)}["Hours worked"]
+        self.assertEqual(hours, 3.24)  # the card is the sum of the rows
+
+    def test_unmatched_and_repeated_punches(self):
+        _f, rep = _load()
+
+        def at(h, m=0):
+            return datetime(2026, 12, 1, h, m)
+
+        def p(kind, t):
+            return _Dict(log_type=kind, time=t)
+
+        def hours(*logs):
+            return round(rep.paired_seconds(list(logs)).get(date(2026, 12, 1), 0) / 3600, 2)
+
+        self.assertEqual(hours(p("IN", at(9))), 0)  # still checked in: nothing counted yet
+        self.assertEqual(hours(p("OUT", at(8)), p("IN", at(9)), p("OUT", at(11))), 2)  # leading OUT ignored
+        self.assertEqual(hours(p("IN", at(9)), p("IN", at(10)), p("OUT", at(12))), 2)  # later IN restarts
+        self.assertEqual(hours(p("IN", at(9)), p("OUT", at(12)), p("OUT", at(13))), 3)  # extra OUT ignored
+        self.assertEqual(hours(p("IN", at(13)), p("OUT", at(15)), p("IN", at(9)), p("OUT", at(10))), 3)  # any order
+
+    def test_a_pair_across_midnight_counts_on_its_in_day(self):
+        _f, rep = _load()
+        d1, d2 = date(2026, 12, 1), date(2026, 12, 2)
+        checkins = {
+            (EMP.name, d1): [_Dict(log_type="IN", time=datetime(2026, 12, 1, 22, 0))],
+            (EMP.name, d2): [_Dict(log_type="OUT", time=datetime(2026, 12, 2, 6, 30)),
+                             _Dict(log_type="IN", time=datetime(2026, 12, 2, 22, 0))],
+        }
+        rows = rep.build_rows([EMP], [d2, d1], checkins, {}, lambda e, d: SHIFT, marks)
+        self.assertEqual([(r["date"], r["working_hours"]) for r in rows], [(d2, 0), (d1, 8.5)])
+        # an IN never closed within a day is not stretched to a much later OUT
+        week = rep.paired_seconds([_Dict(log_type="IN", time=datetime(2026, 12, 1, 9)),
+                                   _Dict(log_type="OUT", time=datetime(2026, 12, 3, 9, 1))])
+        self.assertEqual(week, {})
 
     def test_summary_counts(self):
         _f, rep = _load()
