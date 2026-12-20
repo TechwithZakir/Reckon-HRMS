@@ -4,7 +4,7 @@ import importlib
 import sys
 import types
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 
@@ -27,7 +27,9 @@ def _frappe():
     frappe.clear_messages = MagicMock()
     utils = types.ModuleType("frappe.utils")
     utils.flt = lambda v: float(v or 0)
-    utils.getdate = lambda v=None: v
+    utils.getdate = lambda v=None: (v.date() if isinstance(v, datetime) else v if isinstance(v, date)
+                                    else date.fromisoformat(str(v)[:10]))
+    utils.add_days = lambda v, n: utils.getdate(v) + timedelta(days=n)
     utils.now_datetime = datetime.now
     utils.nowdate = lambda: "2026-12-01"
     frappe.utils = utils
@@ -56,9 +58,15 @@ LOGS = [
 
 
 class PunchAttendanceTests(unittest.TestCase):
-    def _run(self, existing, status_doc=None):
+    def _run(self, existing, status_doc=None, logs=LOGS, later=()):
         frappe, att = _load()
-        frappe.get_all.side_effect = lambda doctype, **kw: LOGS if doctype == "Employee Checkin" else existing
+
+        def get_all(doctype, **kw):
+            if doctype != "Employee Checkin":
+                return existing
+            return list(logs) if kw["filters"]["time"][1][0].startswith("2026-12-01") else list(later)
+
+        frappe.get_all.side_effect = get_all
         doc = status_doc or MagicMock(name="doc")
         doc.name = "ATT-1"
         frappe.get_doc.return_value = doc
@@ -74,11 +82,35 @@ class PunchAttendanceTests(unittest.TestCase):
         self.assertEqual(values["status"], "Present")
         self.assertEqual(values["in_time"], LOGS[0].time)
         self.assertEqual(values["out_time"], LOGS[3].time)
-        self.assertEqual(values["working_hours"], 9.5)
+        self.assertEqual(values["working_hours"], 8.5)  # 9:00-13:00 and 14:00-18:30: the break is not worked
         doc.submit.assert_called_once()
         frappe.db.set_value.assert_called_once_with(
             "Employee Checkin", {"name": ["in", ["CK1", "CK2", "CK3", "CK4"]]}, "attendance", "ATT-1", update_modified=False
         )
+
+    def test_hours_are_paired_with_auto_checkout(self):
+        """HR-EMP-00029 on 19-12-2026: 15:50-17:08 and 23:44-23:50 (auto check-out) is 1.40 h, not 8.00."""
+        logs = [_Dict(name="A", log_type="IN", time=datetime(2026, 12, 1, 15, 50, 2)),
+                _Dict(name="B", log_type="OUT", time=datetime(2026, 12, 1, 17, 8, 14)),
+                _Dict(name="C", log_type="IN", time=datetime(2026, 12, 1, 23, 44, 14)),
+                _Dict(name="D", log_type="OUT", time=datetime(2026, 12, 1, 23, 50))]
+        frappe, _doc, _ = self._run([], logs=logs)
+        values = frappe.get_doc.call_args[0][0]
+        self.assertEqual((values["in_time"], values["out_time"], values["working_hours"]),
+                         (logs[0].time, logs[3].time, 1.40))
+
+    def test_a_session_past_midnight_is_closed_by_the_next_days_out(self):
+        logs = [_Dict(name="A", log_type="IN", time=datetime(2026, 12, 1, 22, 0))]
+        later = [_Dict(name="B", log_type="OUT", time=datetime(2026, 12, 2, 6, 30))]
+        frappe, _doc, _ = self._run([], logs=logs, later=later)
+        values = frappe.get_doc.call_args[0][0]
+        self.assertEqual((values["out_time"], values["working_hours"]), (None, 8.5))
+        # only the day's own punches are linked to its attendance
+        self.assertEqual(frappe.db.set_value.call_args[0][1], {"name": ["in", ["A"]]})
+
+    def test_an_unclosed_check_in_counts_nothing(self):
+        frappe, _doc, _ = self._run([], logs=[_Dict(name="A", log_type="IN", time=datetime(2026, 12, 1, 9, 0))])
+        self.assertEqual(frappe.get_doc.call_args[0][0]["working_hours"], 0)
 
     def test_an_old_draft_is_updated_and_submitted(self):
         _frappe_mod, doc, _ = self._run([_Dict(name="ATT-1", docstatus=0, status="Present")])

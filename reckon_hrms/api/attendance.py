@@ -12,9 +12,10 @@ from datetime import datetime, time, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, now_datetime, nowdate
+from frappe.utils import add_days, flt, getdate, now_datetime, nowdate
 
 from reckon_hrms.geo import within_geofence
+from reckon_hrms.punch_hours import day_hours
 
 PUNCH_TYPES = ("IN", "OUT")
 ATTENDANCE_STATUSES = ("Present", "Absent", "Half Day", "On Leave", "Work From Home")
@@ -61,18 +62,19 @@ def _check_geofence(company: str, latitude, longitude, branch: str | None = None
 PUNCH_STATUSES = ("Present", "Half Day", "Work From Home")
 
 
-def _punch_values(logs) -> dict:
-    """In, out and hours from the day's punches: first check-in, last check-out."""
+def _punch_values(logs, day, later=()) -> dict:
+    """In and out are the day's first check-in and last check-out. Hours are the sum of the day's
+    IN -> OUT pairs (reckon_hrms.punch_hours), so breaks are not counted; later holds the next day's
+    punches, which close a session that crosses midnight."""
     ins = [row.time for row in logs if row.log_type == "IN"]
     outs = [row.time for row in logs if row.log_type == "OUT"]
     in_time = ins[0] if ins else None
     out_time = outs[-1] if outs else None
-    hours = round((out_time - in_time).total_seconds() / 3600, 2) if in_time and out_time and out_time > in_time else 0
-    return {"in_time": in_time, "out_time": out_time, "working_hours": hours}
+    return {"in_time": in_time, "out_time": out_time, "working_hours": day_hours([*logs, *later], day)}
 
 
 def _upsert_attendance(employee: dict, day) -> str | None:
-    """Record the day's attendance from its first check-in and last check-out, submitted.
+    """Record the day's attendance from its punches (first check-in, last check-out, paired hours), submitted.
 
     A draft Attendance counts nowhere (attendance reports, payroll, the employee's own view), so the
     record is submitted on check-out. A later check-out the same day refreshes its times. The day's
@@ -84,7 +86,14 @@ def _upsert_attendance(employee: dict, day) -> str | None:
         fields=["name", "log_type", "time"],
         order_by="time asc",
     )
-    values = _punch_values(logs)
+    later = frappe.get_all(
+        "Employee Checkin",
+        filters={"employee": employee.name,
+                 "time": ["between", [f"{add_days(day, 1)} 00:00:00", f"{add_days(day, 1)} 23:59:59"]]},
+        fields=["name", "log_type", "time"],
+        order_by="time asc",
+    )
+    values = _punch_values(logs, getdate(day), later)
     shift = shift_for(employee, day)
     marks = day_marks(shift, day, values["in_time"], values["out_time"])
     # Late entry and early exit are counted after the shift's grace time; they drive the deduction policy.
