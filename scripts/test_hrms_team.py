@@ -1,6 +1,7 @@
 """HRMS team management test on the demo tenants: add, check access, remove."""
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])

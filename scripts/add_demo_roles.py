@@ -1,6 +1,7 @@
 """Add the Reckon HRMS admin role to the demo tenant admins (created before the role existed)."""
 
 import sys
+
 import frappe
 
 DEMO_USERS = ["demo.hrms.alpha@example.com", "demo.hrms.beta@example.com"]

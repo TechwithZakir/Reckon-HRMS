@@ -8,7 +8,7 @@ stub = types.ModuleType("frappe")
 stub.db = types.SimpleNamespace(exists=lambda *a, **k: True)
 sys.modules.setdefault("frappe", stub)
 
-from reckon_hrms.patches import desk_menu_arrangement as arrange  # noqa: E402
+from reckon_hrms.patches import desk_menu_arrangement as arrange
 
 
 class SidebarGroupingTests(unittest.TestCase):

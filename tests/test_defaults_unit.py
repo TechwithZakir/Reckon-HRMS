@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from reckon_hrms.defaults import (  # noqa: E402
+from reckon_hrms.defaults import (
     DEPARTMENTS,
     DESIGNATIONS,
     LEAVE_TYPES,

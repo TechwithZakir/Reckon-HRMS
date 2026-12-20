@@ -3,6 +3,7 @@
 import json
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 from reckon_hrms import setup_plan as sp
 
@@ -162,7 +163,7 @@ class NoDuplicateTests(unittest.TestCase):
 class SameDepartmentTests(unittest.TestCase):
     """A department that means the same as an existing one is not added again, whatever its spelling."""
 
-    HAVE = ["Customer Service", "Dispatch", "Finance", "Legal", "Management", "Marketing", "Operations", "Production", "Purchase",
+    HAVE: ClassVar[list[str]] = ["Customer Service", "Dispatch", "Finance", "Legal", "Management", "Marketing", "Operations", "Production", "Purchase",
             "Quality Management", "Research & Development", "Sales & Marketing", "Software", "Support"]
 
     def test_the_cases_from_the_screen(self):

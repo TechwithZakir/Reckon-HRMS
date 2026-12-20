@@ -1,6 +1,7 @@
 """Create the HRMS Standard SaaS plan (same shape as the existing Standard plan)."""
 
 import sys
+
 import frappe
 
 PLAN = {

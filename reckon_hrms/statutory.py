@@ -15,8 +15,8 @@ WPPF_MIN_EMPLOYEES = 10              # the fund applies to establishments with 1
 # Gratuity: days of last basic wage per completed year of service. The Labour Act sets a shorter
 # rate for the first 5 years and a longer one after; both are parameters here.
 GRATUITY_MIN_YEARS = 1
-GRATUITY_DAYS_FIRST_5 = Decimal("14")
-GRATUITY_DAYS_AFTER_5 = Decimal("30")
+GRATUITY_DAYS_FIRST_5 = Decimal(14)
+GRATUITY_DAYS_AFTER_5 = Decimal(30)
 
 
 def _money(value) -> Decimal:
@@ -33,14 +33,14 @@ def wppf_contribution(gross_profit, workers: int, rate: Decimal = WPPF_RATE) -> 
     return _money(profit * rate)
 
 
-def gratuity(last_basic, years_of_service: Decimal | float | int) -> Decimal:
+def gratuity(last_basic, years_of_service: Decimal | float) -> Decimal:
     """Gratuity payable for the completed years of service on the last basic wage."""
     years = int(Decimal(str(years_of_service)))  # completed years only
     if years < GRATUITY_MIN_YEARS:
         return Decimal("0.00")
     first = min(years, 5)
     after = max(0, years - 5)
-    daily = Decimal(str(last_basic)) / Decimal("30")
+    daily = Decimal(str(last_basic)) / Decimal(30)
     total = daily * (GRATUITY_DAYS_FIRST_5 * first + GRATUITY_DAYS_AFTER_5 * after)
     return _money(total)
 

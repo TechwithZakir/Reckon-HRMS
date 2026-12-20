@@ -5,6 +5,7 @@ then removes its own test records.
 """
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])

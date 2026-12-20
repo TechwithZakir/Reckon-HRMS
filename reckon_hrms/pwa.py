@@ -13,7 +13,7 @@ ASSETS = "/assets/reckon_hrms/pwa"
 MANIFEST = f"{ASSETS}/manifest.json"
 BRAND = "Reckon HRMS"
 
-_SPLASH = re.compile(r"\s*<link\s+rel=\"apple-touch-startup-image\"[^>]*>", re.S)
+_SPLASH = re.compile(r"\s*<link\s+rel=\"apple-touch-startup-image\"[^>]*>", re.DOTALL)
 
 
 def is_app_path(path: str) -> bool:

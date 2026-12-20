@@ -28,7 +28,7 @@ def _gate(doctype: str, ptype: str = "read"):
 def _month_bounds(month: str):
     try:
         first = get_first_day(getdate(f"{month}-01"))
-    except Exception:
+    except (frappe.ValidationError, TypeError, ValueError):
         frappe.throw(_("Choose a month as YYYY-MM."))
     return first, get_last_day(first)
 
@@ -147,9 +147,9 @@ def list_people(name: str, filter: str = "all", search: str | None = None, start
 
     names: list[str] = []
     for r in page:
-        for name in r.get("components", {}):
-            if name not in names:
-                names.append(name)
+        for component in r.get("components", {}):
+            if component not in names:
+                names.append(component)
     kinds = component_kinds(names)
     columns = [{"name": n, "type": kinds.get(n, "Earning")} for n in names if kinds.get(n, "Earning") == "Earning"]
     columns += [{"name": n, "type": "Deduction"} for n in names if kinds.get(n) == "Deduction"]
@@ -332,7 +332,7 @@ def run_approve(name, job):
         batch = slips[i:i + SLIP_BATCH]
         try:
             submit_salary_slips_for_employees(own_doc("Payroll Entry", name), [(s.name,) for s in batch], publish_progress=False)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one bad batch must not abandon the rest of the run
             state["failed"].append({"batch_start": i, "reason": str(exc)[:160]})
         # HRMS logs per-slip failures instead of raising, so count what actually submitted.
         names = [s.name for s in batch]
@@ -391,7 +391,7 @@ def set_payment_hold(name: str, employees: list | str, hold: int = 1, reason: st
         frappe.db.set_value("Salary Slip", slip, {"reckon_payment_hold": 1 if hold else 0,
                                                   "reckon_hold_reason": (reason or "") if hold else None})
     doc = own_doc("Payroll Entry", name)
-    doc.add_comment("Comment", "{0} {1} payment for {2} {3} at {4}. Reason: {5}".format(
+    doc.add_comment("Comment", "{} {} payment for {} {} at {}. Reason: {}".format(
         frappe.session.user, "held" if hold else "released", len(slips),
         "slip" if len(slips) == 1 else "slips", frappe.utils.now(), reason or "not given"))
     frappe.db.commit()
@@ -429,8 +429,7 @@ def payment_files(name: str, download: int = 0) -> dict:
         elif cell.get(s.employee):
             wallet.append([s.employee, s.employee_name, cell.get(s.employee), f"{flt(s.net_pay):.2f}"])
     if int(download or 0):
-        own_doc("Payroll Entry", name).add_comment("Comment", "{0} downloaded the payment files at {1}.".format(
-            frappe.session.user, frappe.utils.now()))
+        own_doc("Payroll Entry", name).add_comment("Comment", f"{frappe.session.user} downloaded the payment files at {frappe.utils.now()}.")
     return {
         "bank_csv": _csv_text(["Employee", "Name", "Bank", "Account", "Net Pay"], bank),
         "wallet_csv": _csv_text(["Employee", "Name", "bKash or Nagad number", "Net Pay"], wallet),
@@ -490,7 +489,6 @@ def record_payment(name: str, bank_account: str, reference: str, reference_date:
     je.submit()
     for s in slips:
         frappe.db.set_value("Salary Slip", s.name, "reckon_payment_entry", je.name)
-    doc.add_comment("Comment", "{0} recorded payment of {1} through {2} at {3}.".format(
-        frappe.session.user, total, je.name, frappe.utils.now()))
+    doc.add_comment("Comment", f"{frappe.session.user} recorded payment of {total} through {je.name} at {frappe.utils.now()}.")
     frappe.db.commit()
     return {"journal_entry": je.name, "total": total, "slips": len(slips)}

@@ -61,7 +61,7 @@ def _env(company: str) -> dict:
         "year": setup_plan.normalize_answers({})["year"],
         "current_country": frappe.db.get_value("Company", company, "country") or "",
         "country_holiday_count": lambda country: ai_setup.country_holiday_count(country, setup_plan.normalize_answers({})["year"]),
-        **{"current": cur["answers"], "current_industry": cur["industry"]},
+        "current": cur["answers"], "current_industry": cur["industry"],
         "ai_text": ai_text,
         "ai_answer": ai_answer,
         "build_plan": build_plan,

@@ -9,7 +9,6 @@ import sys
 
 import frappe
 from frappe.utils import now_datetime
-
 from reckon_saas_platform.saas import provision_registration
 
 DEMO = [

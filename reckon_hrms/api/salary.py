@@ -350,7 +350,7 @@ def run_bulk_assign(structure, base, from_date, company, job):
                 ssa.insert(ignore_permissions=True)
                 ssa.submit()
                 state["created"] += 1
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - one employee must not abandon the batch
                 state["failed"].append({"employee": emp, "reason": str(exc)[:160]})
             state["done"] += 1
         frappe.cache().set_value(key, state)

@@ -457,7 +457,7 @@ def turn(message: str, state, env: dict) -> dict:
     """One chat turn. ``env`` keys: countries, industries, year, current_country, build_plan(answers), apply(answers), ai_holidays(text)."""
     st = _clean_state(state)
     env = {**env, "steps": PAYROLL_STEPS if st["flow"] == "payroll" else None}
-    flow_name = lambda: "payroll" if st.get("flow") == "payroll" else "hr"  # noqa: E731
+    flow_name = lambda: "payroll" if st.get("flow") == "payroll" else "hr"
     text = sp.clean_text(message, 4000)
     low = text.casefold().strip()
     answers = st["answers"]
@@ -524,9 +524,10 @@ def turn(message: str, state, env: dict) -> dict:
         st = {"idx": first, "answers": {}, "phase": "ask", "started": True, "fixing": False, "flow": "payroll" if payroll else ""}
         answers = st["answers"]
         question, replies = _question(first, env, answers)
-        what = ("payroll for **%s** by asking three questions: the salary structure, the late and early deduction rule, and whether everyone is paid the same gross. "
-                "People, places, holidays, hours and leave are set in HR Studio, so I will not ask about them again" % env["company"]
-                if payroll else "HR and payroll for **%s** by asking a few questions" % env["company"])
+        company = env["company"]
+        what = (f"payroll for **{company}** by asking three questions: the salary structure, the late and early deduction rule, and whether everyone is paid the same gross. "
+                "People, places, holidays, hours and leave are set in HR Studio, so I will not ask about them again"
+                if payroll else f"HR and payroll for **{company}** by asking a few questions")
         return out(f"I will set up {what}, then do the setup for you. "
                    "Answer in your own words, say `skip` to skip a question or `back` to go back. Nothing is created until you confirm at the end.\n\n" + question, replies)
     if low in ("cancel", "stop", "quit", "exit"):
@@ -593,7 +594,7 @@ def turn(message: str, state, env: dict) -> dict:
     if ai_text and key in CANON_FORMAT and (error or not value or (key in LIST_KEYS and _sentence_like(text))):
         rewritten = ai_text(key, text, CANON_FORMAT[key])
         if rewritten:
-            value2, error2, special2 = _read(key, rewritten, env, answers)
+            value2, _error2, special2 = _read(key, rewritten, env, answers)
             if value2 and not special2:
                 value, error = value2, None
     if error or not value:

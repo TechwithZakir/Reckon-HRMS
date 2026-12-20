@@ -13,7 +13,8 @@ import frappe
 WORKSPACE = "Reckon HRMS"
 
 # (group, items). Items: ("DocType", name) | ("Report", name) | ("URL", path, label)
-from reckon_hrms.menu import DOCTYPE_LABELS, ICONS, MENU  # noqa: E402  (single source for the menu)
+# Imported here, below WORKSPACE, as the single source for the menu.
+from reckon_hrms.menu import DOCTYPE_LABELS, ICONS, MENU
 
 STOCK_HR_NAMES = ("Frappe HR", "HR", "HR Setup", "Human Resources", "Frappe HRMS", "HRMS", "Payroll", "Tax & Benefits")
 

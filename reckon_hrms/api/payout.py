@@ -20,7 +20,7 @@ PAYROLL_ROLES = ["HR Manager", "Payroll Manager", "System Manager"]
 def _month_bounds(month: str):
     try:
         start = getdate(f"{month}-01")
-    except Exception:
+    except (frappe.ValidationError, TypeError, ValueError):
         frappe.throw(_("Choose a month as YYYY-MM."))
     return get_first_day(start), get_first_day(add_months(start, 1))
 

@@ -73,6 +73,6 @@ def dispatch(messages: list[Message], adapter: Adapter) -> SendResult:
                 result.sent += 1
             else:
                 result.failed.append(m.to)
-        except Exception:
+        except Exception:  # noqa: BLE001 - the adapter is pluggable; any send failure is just a failure
             result.failed.append(m.to)
     return result

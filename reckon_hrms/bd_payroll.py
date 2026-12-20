@@ -10,12 +10,12 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 # Individual income tax slabs (annual taxable income, rate). Tax-free band first, then each band.
-TAX_FREE_LIMIT = Decimal("350000")
+TAX_FREE_LIMIT = Decimal(350000)
 TAX_SLABS = (
-    (Decimal("100000"), Decimal("0.05")),   # 350,001 - 450,000
-    (Decimal("300000"), Decimal("0.10")),   # 450,001 - 750,000
-    (Decimal("400000"), Decimal("0.15")),   # 750,001 - 1,150,000
-    (Decimal("500000"), Decimal("0.20")),   # 1,150,001 - 1,650,000
+    (Decimal(100000), Decimal("0.05")),   # 350,001 - 450,000
+    (Decimal(300000), Decimal("0.10")),   # 450,001 - 750,000
+    (Decimal(400000), Decimal("0.15")),   # 750,001 - 1,150,000
+    (Decimal(500000), Decimal("0.20")),   # 1,150,001 - 1,650,000
     (None, Decimal("0.25")),                # above
 )
 
@@ -47,13 +47,13 @@ def _money(value) -> Decimal:
     return _d(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def annual_tax(taxable: Decimal | float | int) -> Decimal:
+def annual_tax(taxable: Decimal | float) -> Decimal:
     """Income tax on an annual taxable amount, using the slabs above."""
     income = _d(taxable)
     if income <= TAX_FREE_LIMIT:
-        return Decimal("0")
+        return Decimal(0)
     remaining = income - TAX_FREE_LIMIT
-    tax = Decimal("0")
+    tax = Decimal(0)
     for width, rate in TAX_SLABS:
         if width is None or remaining <= width:
             tax += remaining * rate
@@ -76,7 +76,7 @@ def festival_bonus(basic_monthly, months_in_service: int, festivals: int = FESTI
     """
     months = max(0, min(int(months_in_service), FULL_BONUS_MONTHS))
     if festivals <= 0 or months == 0:
-        return Decimal("0")
+        return Decimal(0)
     per_festival = _d(basic_monthly) * months / FULL_BONUS_MONTHS / festivals
     return _money(per_festival)
 

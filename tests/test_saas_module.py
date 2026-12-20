@@ -10,13 +10,13 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from reckon_hrms.constants import (  # noqa: E402
+from reckon_hrms.constants import (
     MODULE_FEATURES,
     ROLES,
     TENANT_OWNED_DOCTYPES,
-    tenant_role,  # noqa: E402
+    tenant_role,
 )
-from reckon_hrms.saas_module import get_module_definition  # noqa: E402
+from reckon_hrms.saas_module import get_module_definition
 
 REQUIRED_KEYS = {
     "key",

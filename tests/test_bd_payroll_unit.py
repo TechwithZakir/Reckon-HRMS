@@ -6,7 +6,7 @@ from reckon_hrms import bd_payroll as bd
 
 class TaxTests(unittest.TestCase):
     def test_tax_free_band(self):
-        self.assertEqual(bd.annual_tax(350000), Decimal("0"))
+        self.assertEqual(bd.annual_tax(350000), Decimal(0))
 
     def test_first_taxable_band(self):
         self.assertEqual(bd.annual_tax(400000), Decimal("2500.00"))
@@ -34,7 +34,7 @@ class FestivalBonusTests(unittest.TestCase):
         self.assertEqual(bd.festival_bonus(20000, 6), Decimal("5000.00"))
 
     def test_no_service_no_bonus(self):
-        self.assertEqual(bd.festival_bonus(20000, 0), Decimal("0"))
+        self.assertEqual(bd.festival_bonus(20000, 0), Decimal(0))
 
 
 class LabelAndSheetTests(unittest.TestCase):

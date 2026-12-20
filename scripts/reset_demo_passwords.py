@@ -2,6 +2,7 @@
 
 import secrets
 import sys
+
 import frappe
 
 DEMO_USERS = ["demo.hrms.alpha@example.com", "demo.hrms.beta@example.com",

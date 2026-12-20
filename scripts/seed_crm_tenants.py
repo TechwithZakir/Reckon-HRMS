@@ -1,6 +1,7 @@
 """Run the CRM tenant seed for the demo companies (the platform runs it per tenant)."""
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])

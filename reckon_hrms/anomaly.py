@@ -8,7 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 NET_JUMP_RATIO = Decimal("0.30")   # flag a net pay change of more than 30% against last month
-TDS_TOLERANCE = Decimal("5")       # tax should match the calculated monthly TDS within 5 taka
+TDS_TOLERANCE = Decimal(5)       # tax should match the calculated monthly TDS within 5 taka
 
 
 def check_net_jump(current_net, previous_net) -> dict | None:

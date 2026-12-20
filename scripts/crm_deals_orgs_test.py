@@ -1,6 +1,7 @@
 """CRM isolation test for Organizations and Deals, run as each demo tenant user."""
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])
@@ -17,7 +18,7 @@ for company, email in TENANTS.items():
             frappe.get_doc({"doctype": "CRM Organization", "organization_name": org_name}).insert()
         if not frappe.db.exists("CRM Deal", {"organization": org_name, "company": company}):
             frappe.get_doc({"doctype": "CRM Deal", "organization": org_name}).insert()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a probe script: it prints whatever the call raises
         print("CREATE_ERR", company, type(exc).__name__, str(exc)[:160])
     finally:
         frappe.set_user("Administrator")

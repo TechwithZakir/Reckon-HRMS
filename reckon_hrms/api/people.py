@@ -152,7 +152,7 @@ def run_import(file_url, company, job):
                         assign_one(doc.name, structure, gross, getdate(importer.parse_date(data["date_of_joining"])), company)
                     except Exception as exc:  # noqa: BLE001 - the person is added; say the pay could not be set
                         state["failed"].append({"row": item["row"], "reason": "Added, but the salary could not be set: " + str(exc)[:120]})
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - one bad row must not abandon the import
                 state["failed"].append({"row": item["row"], "reason": str(exc)[:160]})
             state["done"] += 1
         frappe.cache().set_value(key, state)

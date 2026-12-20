@@ -1,11 +1,15 @@
 """Desk guard check for the demo tenants: allowed and blocked Desk and API paths."""
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])
 frappe.connect()
-from reckon_saas_platform.desk_module_guard import enforce_module_desk_access, guarded_module_for_user
+from reckon_saas_platform.desk_module_guard import (
+    enforce_module_desk_access,
+    guarded_module_for_user,
+)
 
 
 class _Req:

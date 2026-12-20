@@ -46,7 +46,7 @@ def visible_companies(email, doctype="Employee"):
 def main():
     for company, email in TENANTS.items():
         create_employees(company, email)
-    alpha_email, beta_email = TENANTS["RD Demo HRMS Alpha Ltd"], TENANTS["RD Demo HRMS Beta Ltd"]
+    alpha_email, _beta_email = TENANTS["RD Demo HRMS Alpha Ltd"], TENANTS["RD Demo HRMS Beta Ltd"]
     for company, email in TENANTS.items():
         companies, count = visible_companies(email)
         print("VISIBLE", email, companies, count)

@@ -158,7 +158,7 @@ def _manager(company: str) -> dict:
     ]
 
     suggestions = []
-    if not onboarding_done == len(onboarding):
+    if onboarding_done != len(onboarding):
         suggestions.append(_("Complete the setup checklist to unlock attendance, leave and payroll."))
     if missing:
         suggestions.append(_("Use bulk marking to record today's attendance for the {0} employees left.").format(len(missing)))

@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from reckon_hrms.geo import distance_m, within_geofence  # noqa: E402
+from reckon_hrms.geo import distance_m, within_geofence
 
 DHAKA = (23.8103, 90.4125)
 

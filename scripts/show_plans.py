@@ -1,4 +1,5 @@
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])

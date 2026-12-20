@@ -9,7 +9,6 @@ import sys
 from datetime import date
 
 import frappe
-
 from reckon_saas_platform.saas import (
     _assign_company_admin,
     _create_tenant_admin_user,

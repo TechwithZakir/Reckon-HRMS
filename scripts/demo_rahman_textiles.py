@@ -8,12 +8,11 @@ Bangladeshi name; no test labels.
 """
 
 import frappe
-from frappe.utils import flt
 
 from reckon_hrms import industry_seed, payroll
 from reckon_hrms import seed as hrms_seed
-from reckon_hrms.api import payroll_run as pr
 from reckon_hrms.api import deductions as ded
+from reckon_hrms.api import payroll_run as pr
 
 CO = "Rahman Textiles Ltd."
 ABBR = "RTXL"
@@ -110,7 +109,7 @@ def employees():
 
 def assignments(names):
     structure = payroll.structure_name(CO)
-    for first, (emp, base) in names.items():
+    for emp, base in names.values():
         if not frappe.db.exists("Salary Structure Assignment", {"employee": emp, "docstatus": 1,
                                                                  "from_date": "2026-11-01"}):
             ssa = frappe.get_doc({"doctype": "Salary Structure Assignment", "employee": emp, "company": CO,

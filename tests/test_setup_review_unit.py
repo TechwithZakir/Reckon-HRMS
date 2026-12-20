@@ -120,7 +120,7 @@ class PayrollGroupsTests(unittest.TestCase):
         for key in ("employees", "holidays", "attendance", "leave"):
             self.assertFalse(rows[key]["done"])
             self.assertEqual(rows[key]["actions"][0]["kind"], "hr")
-        done_groups, done_rows = self.rows()
+        _done_groups, done_rows = self.rows()
         self.assertEqual(done_rows["holidays"]["actions"][0], {"kind": "open", "doctype": "Holiday List", "name": "Holidays 2026 - Acme", "label": "Review / edit"})
 
     def test_the_payroll_steps_follow_the_order_hrms_needs(self):

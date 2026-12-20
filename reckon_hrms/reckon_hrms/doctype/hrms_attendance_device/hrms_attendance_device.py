@@ -171,7 +171,7 @@ def sync_device(device: str) -> dict:
                 continue
             try:
                 outcome = store_punch(doc.company, parsed)
-            except Exception:
+            except Exception:  # noqa: BLE001 - the device library raises freely; this punch is counted as failed and the sync goes on
                 counts["failed"] += 1
                 frappe.db.rollback()
                 continue
@@ -184,7 +184,7 @@ def sync_device(device: str) -> dict:
         if counts["failed"] or counts["invalid"]:
             message += f", {counts['failed'] + counts['invalid']} could not be read"
         ok = True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any device or parsing failure is reported on the form as a failed sync
         frappe.db.rollback()
         ok, message = False, f"Failed: {str(exc)[:300]}"
         frappe.log_error(title=f"HRMS device sync {device}")
@@ -208,7 +208,7 @@ def run_due_devices() -> None:
                 "reckon_hrms.reckon_hrms.doctype.hrms_attendance_device.hrms_attendance_device.sync_device",
                 device=row.name, queue="long", job_id=f"hrms_device_{row.name}", deduplicate=True, timeout=300,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - one device must not stop the others being queued
             frappe.log_error(title=f"HRMS device queue {row.name}")
 
 
@@ -236,7 +236,7 @@ def test_connection(device: str) -> dict:
                 len(rows), known, len(parsed), doc.company
             ),
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a connection test reports whatever went wrong rather than raising
         return {"ok": False, "message": _("Could not connect: {0}").format(str(exc)[:300])}
 
 

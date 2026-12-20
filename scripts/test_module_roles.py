@@ -5,6 +5,7 @@ Adds each member as the company admin, checks the Frappe roles they get and what
 """
 
 import sys
+
 import frappe
 
 frappe.init(site=sys.argv[1])
