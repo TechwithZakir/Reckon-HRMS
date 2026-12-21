@@ -102,6 +102,8 @@ doc_events.setdefault("Tenant User Assignment", {}).update({
     "after_insert": ["reckon_hrms.access.sync_self_service"],
     "on_update": ["reckon_hrms.access.sync_self_service"],
 })
+# A new company's HRMS User role gets the Check-in and Attendance report as soon as the platform creates it.
+doc_events.setdefault("Role", {}).update({"after_insert": ["reckon_hrms.checkin_report_access.on_role_insert"]})
 doc_events.setdefault("Employee", {}).update({
     "after_insert": ["reckon_hrms.access.sync_employee_self_service", "reckon_hrms.tenancy_hooks.ensure_holiday_assignment"],
     "on_update": ["reckon_hrms.access.sync_employee_self_service"],
@@ -140,6 +142,9 @@ after_migrate = [
     # fixtures, which migrate syncs; these are made in a patch, so a fresh site had none at all.
     "reckon_hrms.patches.grant_module_roles.after_migrate",
     "reckon_hrms.patches.payroll_manager_role.after_migrate",
+    # Each company's "Reckon HRMS User - <Company>" role gets the Check-in and Attendance report (its own
+    # days only). After desk_menu_arrangement, whose report-role sync drops roles without report rights.
+    "reckon_hrms.checkin_report_access.after_migrate",
 ]
 
 # Biometric devices: every minute, queue a punch sync for each enabled ZKTeco / ZKBio Time device that is due.

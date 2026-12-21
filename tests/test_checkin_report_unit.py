@@ -51,6 +51,7 @@ class ReportScopeTests(unittest.TestCase):
         self.assertTrue(rep.is_report_admin(["Reckon HRMS Admin - Acme Ltd"]))
         self.assertTrue(rep.is_report_admin(["System Manager"]))
         self.assertFalse(rep.is_report_admin(["Employee", "Employee Self Service", "Reckon HRMS Employee"]))
+        # an HRMS User has the report (reckon_hrms.checkin_report_access) but sees only their own days
         self.assertFalse(rep.is_report_admin(["Reckon HRMS User - Acme Ltd", "Employee"]))
 
     def test_an_employee_gets_only_their_own_record(self):
