@@ -7,6 +7,7 @@ steps for the signed-in company only. Shared masters are only ever added to, nev
 
 from __future__ import annotations
 
+import importlib
 import json
 
 import frappe
@@ -18,6 +19,7 @@ from reckon_hrms.api.home import _company
 
 ADMIN_ROLES = ["HR Manager", "System Manager"]
 STRUCTURE_COMPONENTS = ("Basic Salary", "House Rent Allowance", "Medical Allowance", "Conveyance Allowance")
+AURA_APPS = ("reckon_aura_ai", "reckon_aura_theme")  # the app's name now, then its name before the rename
 
 
 def _answers(raw) -> dict:
@@ -235,9 +237,16 @@ def questions() -> dict:
 
 
 def _ai_ready():
-    try:
-        from reckon_aura_theme import api as aura
+    """The Aura app installed on this site and its settings, or None when there is none or its AI is off.
 
+    The site's installed apps decide, not what can be imported: a server may hold both folders for different sites.
+    """
+    try:
+        installed = frappe.get_installed_apps()
+        app = next((a for a in AURA_APPS if a in installed), None)
+        if not app:
+            return None
+        aura = importlib.import_module(f"{app}.api")
         settings = aura._settings()
         return (aura, settings) if aura._ai_ready(settings) else None
     except Exception:  # noqa: BLE001 - AI is optional
